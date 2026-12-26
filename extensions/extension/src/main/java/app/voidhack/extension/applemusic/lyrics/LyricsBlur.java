@@ -7,7 +7,6 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
 import java.lang.ref.WeakReference;
@@ -22,6 +21,7 @@ public final class LyricsBlur {
     private static final int SCROLL_DRAGGING = 1;
     private static final int NO_ANCHOR = LyricsBlurPolicy.NO_ANCHOR;
     private static final float[] RADII_DP = {2.5f, 4f, 6f};
+    private static final int[] OPAQUE_BOTTOM_FADE = {-16777216, -16777216, -16777216, -16777216};
 
     private static Boolean maskEnabled;
     private static final Map<Adapter, WeakReference<BlurSession>> sessions = new WeakHashMap<>();
@@ -33,8 +33,14 @@ public final class LyricsBlur {
         boolean lyricsBlurIsBrowsing();
     }
 
-    public interface FadeHost {
-        void lyricsBlurSetBottomFadeEnabled(boolean enabled);
+    public static int[] hiddenControlsBottomFade(int[] stockColors) {
+        if (!isSupported() || !Boolean.TRUE.equals(maskEnabled)) return stockColors;
+        if (stockColors == null || stockColors.length == OPAQUE_BOTTOM_FADE.length) {
+            return OPAQUE_BOTTOM_FADE;
+        }
+        int[] opaque = new int[stockColors.length];
+        java.util.Arrays.fill(opaque, -16777216);
+        return opaque;
     }
 
     private LyricsBlur() {}
@@ -141,12 +147,10 @@ public final class LyricsBlur {
             this.adapter = adapter;
             this.recycler = recycler;
             enabled = isEnabled(recycler.getContext());
-            syncBottomFade(!enabled);
         }
 
         void setEnabled(boolean value) {
             enabled = value;
-            syncBottomFade(!enabled);
             if (enabled) {
                 requestRefresh();
             } else {
@@ -251,24 +255,13 @@ public final class LyricsBlur {
             pendingObserver = null;
         }
 
-        private void syncBottomFade(boolean allowBottomFade) {
-            for (ViewParent parent = recycler.getParent(); parent != null; parent = parent.getParent()) {
-                if (parent instanceof FadeHost host) {
-                    host.lyricsBlurSetBottomFadeEnabled(allowBottomFade);
-                    return;
-                }
-            }
-        }
-
         void dispose() {
             recycler.removeOnAttachStateChangeListener(this);
             onViewDetachedFromWindow(recycler);
-            syncBottomFade(true);
         }
 
         @Override
         public void onViewAttachedToWindow(View view) {
-            syncBottomFade(!enabled);
             requestRefresh();
         }
 
