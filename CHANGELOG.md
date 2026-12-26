@@ -1,3 +1,9 @@
+## [1.15.0-dev.18](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.17...v1.15.0-dev.18) (2026-12-26)
+
+### ✨ New Features
+
+* add Atmos gapless keep codec patch ([a687b5e](https://github.com/hakimifr/nich87-patches/commit/a687b5ebec57893d975966bfb0ea5b03bfbb3df1))
+
 ## [1.15.0-dev.17](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.16...v1.15.0-dev.17) (2026-12-26)
 
 ### ✨ New Features
