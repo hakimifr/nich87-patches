@@ -1,3 +1,9 @@
+## [1.15.0-dev.13](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.12...v1.15.0-dev.13) (2026-12-26)
+
+### ✨ New Features
+
+* add patch to prevent early line cutoff before interlude dots ([fdfffa6](https://github.com/hakimifr/nich87-patches/commit/fdfffa63f38fb3ad26451ab3d4e52e0184ef449b))
+
 ## [1.15.0-dev.12](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.11...v1.15.0-dev.12) (2026-12-26)
 
 ### 🐛 Bug Fixes
