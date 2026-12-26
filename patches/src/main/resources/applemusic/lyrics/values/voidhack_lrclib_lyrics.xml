@@ -293,6 +293,12 @@
     <string name="voidhack_lrclib_blur_unfocused_lyrics_summary">Blur unfocused lines while lyrics follow playback.</string>
     <string name="voidhack_lrclib_staggered_lyrics_animation">Staggered lyrics animation</string>
     <string name="voidhack_lrclib_staggered_lyrics_animation_summary">Cascade synced lyric lines into place with a stronger stagger and subtle bounce.</string>
+    <string name="voidhack_lrclib_stagger_delay">Stagger delay</string>
+    <string name="voidhack_lrclib_stagger_delay_value">%1$d ms</string>
+    <string name="voidhack_lrclib_stagger_duration">Animation duration</string>
+    <string name="voidhack_lrclib_stagger_spring_bounce">Spring bounce</string>
+    <string name="voidhack_lrclib_stagger_percent_value">%1$d%%</string>
+    <string name="voidhack_lrclib_stagger_reset_defaults">Reset animation defaults</string>
     <string name="voidhack_lrclib_keep_controls_visible">Keep playback controls visible</string>
     <string name="voidhack_lrclib_keep_controls_visible_summary">Prevents playback controls from fading out automatically while lyrics are displayed.</string>
     <string name="voidhack_lrclib_frame_rate_limit">Lyrics frame rate limit</string>

@@ -5,20 +5,49 @@ package app.voidhack.extension.applemusic.lyrics;
  */
 public final class LyricsLineStaggerPolicy {
     static final int MAX_STAGGER_LINES = 8;
-    private static final double BASE_STEP_MS = 55.0;
+
+    public static final int MIN_STEP_MS = 25;
+    public static final int MAX_STEP_MS = 150;
+    public static final int DEFAULT_STEP_MS = 75;
+    public static final int STEP_INCREMENT_MS = 5;
+
+    public static final int MIN_DURATION_PERCENT = 75;
+    public static final int MAX_DURATION_PERCENT = 160;
+    public static final int DEFAULT_DURATION_PERCENT = 120;
+    public static final int DURATION_INCREMENT_PERCENT = 5;
+
+    public static final int MIN_BOUNCE_PERCENT = 0;
+    public static final int MAX_BOUNCE_PERCENT = 100;
+    public static final int DEFAULT_BOUNCE_PERCENT = 35;
+    public static final int BOUNCE_INCREMENT_PERCENT = 5;
+
     private static final double STEP_DECAY = 0.90;
     private static final float REFERENCE_DURATION_MS = 750.0f;
     private static final float MIN_TEMPO_SCALE = 0.60f;
-
-    // Underdamped harmonic oscillator (zeta = 0.72, omega_n = 7.5): ~4% single overshoot, no wobble.
-    private static final double ZETA = 0.72;
     private static final double OMEGA_N = 7.5;
-    private static final double SQRT_TERM = Math.sqrt(1.0 - ZETA * ZETA);
-    private static final double OMEGA_D = OMEGA_N * SQRT_TERM;
-    private static final double DAMP_RATIO = ZETA / SQRT_TERM;
-    private static final double SPRING_NORM = rawSpring(1.0);
 
     private LyricsLineStaggerPolicy() {}
+
+    public static int clampStepMs(int stepMs) {
+        return Math.max(MIN_STEP_MS, Math.min(MAX_STEP_MS, stepMs));
+    }
+
+    public static int clampDurationPercent(int percent) {
+        return Math.max(MIN_DURATION_PERCENT, Math.min(MAX_DURATION_PERCENT, percent));
+    }
+
+    public static int clampBouncePercent(int percent) {
+        return Math.max(MIN_BOUNCE_PERCENT, Math.min(MAX_BOUNCE_PERCENT, percent));
+    }
+
+    public static long scaledDurationMs(long baseDurationMs, int durationPercent) {
+        long base = baseDurationMs > 0L ? baseDurationMs : (long) REFERENCE_DURATION_MS;
+        return Math.round(base * (clampDurationPercent(durationPercent) / 100.0));
+    }
+
+    public static long staggerDelayMs(int holderPos, int anchorPos, long moveDurationMs, int deltaY) {
+        return staggerDelayMs(holderPos, anchorPos, moveDurationMs, deltaY, DEFAULT_STEP_MS);
+    }
 
     /**
      * Computes the per-line start delay (ms) for a RecyclerView move animation.
@@ -28,7 +57,12 @@ public final class LyricsLineStaggerPolicy {
      * cascade in with a gently tapering wave across up to {@value #MAX_STAGGER_LINES} lines.
      * During backward seeks ({@code deltaY > 0}), lines radiate outward from {@code anchorPos}.
      */
-    public static long staggerDelayMs(int holderPos, int anchorPos, long moveDurationMs, int deltaY) {
+    public static long staggerDelayMs(
+            int holderPos,
+            int anchorPos,
+            long moveDurationMs,
+            int deltaY,
+            int stepMs) {
         if (anchorPos < 0 || holderPos < 0 || deltaY == 0) {
             return 0L;
         }
@@ -42,7 +76,7 @@ public final class LyricsLineStaggerPolicy {
         }
         int clamped = Math.min(distance, MAX_STAGGER_LINES);
         double sum = 0.0;
-        double step = BASE_STEP_MS;
+        double step = clampStepMs(stepMs);
         for (int i = 0; i < clamped; i++) {
             sum += step;
             step *= STEP_DECAY;
@@ -53,7 +87,7 @@ public final class LyricsLineStaggerPolicy {
     }
 
     /**
-     * Returns whether this moving row should use the subtle spring bounce interpolator.
+     * Returns whether this moving row should use the spring interpolator.
      */
     public static boolean shouldBounce(int holderPos, int anchorPos, int deltaY) {
         if (anchorPos < 0 || holderPos < 0 || deltaY == 0) {
@@ -62,18 +96,39 @@ public final class LyricsLineStaggerPolicy {
         return deltaY > 0 || holderPos >= anchorPos;
     }
 
-    /**
-     * Evaluates the normalized underdamped spring curve at progress {@code t} in {@code [0, 1]}.
-     */
     public static float springProgress(float t) {
-        if (t <= 0.0f) return 0.0f;
-        if (t >= 1.0f) return 1.0f;
-        return (float) (rawSpring(t) / SPRING_NORM);
+        return springProgress(t, DEFAULT_BOUNCE_PERCENT);
     }
 
-    private static double rawSpring(double t) {
-        double decay = Math.exp(-ZETA * OMEGA_N * t);
-        double angle = OMEGA_D * t;
-        return 1.0 - decay * (Math.cos(angle) + DAMP_RATIO * Math.sin(angle));
+    /**
+     * Evaluates the normalized spring curve at progress {@code t} in {@code [0, 1]} for the given
+     * {@code bouncePercent} ({@code 0} = critically damped with no overshoot, {@code 100} = strongest bounce).
+     */
+    public static float springProgress(float t, int bouncePercent) {
+        if (t <= 0.0f) return 0.0f;
+        if (t >= 1.0f) return 1.0f;
+        int clamped = clampBouncePercent(bouncePercent);
+        if (clamped == 0) {
+            double raw = rawCritical(t);
+            double norm = rawCritical(1.0);
+            return (float) (raw / norm);
+        }
+        double zeta = 0.84 - 0.32 * (clamped / 100.0);
+        double raw = rawUnderdamped(t, zeta);
+        double norm = rawUnderdamped(1.0, zeta);
+        return (float) (raw / norm);
+    }
+
+    private static double rawCritical(double t) {
+        return 1.0 - (1.0 + OMEGA_N * t) * Math.exp(-OMEGA_N * t);
+    }
+
+    private static double rawUnderdamped(double t, double zeta) {
+        double sqrtTerm = Math.sqrt(1.0 - zeta * zeta);
+        double omegaD = OMEGA_N * sqrtTerm;
+        double dampRatio = zeta / sqrtTerm;
+        double decay = Math.exp(-zeta * OMEGA_N * t);
+        double angle = omegaD * t;
+        return 1.0 - decay * (Math.cos(angle) + dampRatio * Math.sin(angle));
     }
 }

@@ -19,15 +19,24 @@ public class LyricsLineStaggerPolicyTest {
             prev = delay;
         }
         assertEquals(prev, LyricsLineStaggerPolicy.staggerDelayMs(5 + LyricsLineStaggerPolicy.MAX_STAGGER_LINES + 3, 5, 750L, -120));
-        assertTrue("Expected clearly perceptible stagger spread", prev >= 250L && prev <= 350L);
+        assertTrue("Expected clearly perceptible default stagger spread, got " + prev, prev >= 350L && prev <= 480L);
     }
 
     @Test
-    public void fasterTempoScalesStaggerProportionally() {
-        long slow = LyricsLineStaggerPolicy.staggerDelayMs(8, 5, 750L, -100);
-        long fast = LyricsLineStaggerPolicy.staggerDelayMs(8, 5, 480L, -100);
+    public void fasterTempoAndCustomStepScaleStaggerProportionally() {
+        long slow = LyricsLineStaggerPolicy.staggerDelayMs(8, 5, 750L, -100, 75);
+        long fast = LyricsLineStaggerPolicy.staggerDelayMs(8, 5, 480L, -100, 75);
+        long wider = LyricsLineStaggerPolicy.staggerDelayMs(8, 5, 750L, -100, 120);
         assertTrue(fast < slow);
         assertTrue(fast >= Math.round(slow * 0.60f) - 1);
+        assertTrue(wider > slow);
+    }
+
+    @Test
+    public void durationScaleSlowsDownDefaultGlide() {
+        assertEquals(900L, LyricsLineStaggerPolicy.scaledDurationMs(750L, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT));
+        assertEquals(576L, LyricsLineStaggerPolicy.scaledDurationMs(480L, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT));
+        assertEquals(750L, LyricsLineStaggerPolicy.scaledDurationMs(750L, 100));
     }
 
     @Test
@@ -42,24 +51,16 @@ public class LyricsLineStaggerPolicyTest {
     }
 
     @Test
-    public void springCurveHasExactEndpointsAndSubtleSingleOvershoot() {
-        assertEquals(0.0f, LyricsLineStaggerPolicy.springProgress(0.0f), 1e-6f);
-        assertEquals(1.0f, LyricsLineStaggerPolicy.springProgress(1.0f), 1e-6f);
+    public void springCurveRespectsZeroDefaultAndMaxBounce() {
+        assertEquals(0.0f, LyricsLineStaggerPolicy.springProgress(0.0f, 0), 1e-6f);
+        assertEquals(1.0f, LyricsLineStaggerPolicy.springProgress(1.0f, 0), 1e-6f);
+        float maxZero = peakOf(0);
+        float maxDefault = peakOf(LyricsLineStaggerPolicy.DEFAULT_BOUNCE_PERCENT);
+        float maxStrong = peakOf(100);
 
-        float max = 0.0f;
-        float minAfterPeak = Float.MAX_VALUE;
-        boolean passedPeak = false;
-        float prev = 0.0f;
-        for (int i = 1; i <= 200; i++) {
-            float t = i / 200.0f;
-            float v = LyricsLineStaggerPolicy.springProgress(t);
-            if (v > max) max = v;
-            if (passedPeak && v < minAfterPeak) minAfterPeak = v;
-            if (v < prev && prev > 1.0f) passedPeak = true;
-            prev = v;
-        }
-        assertTrue("Expected subtle overshoot between 2% and 7%, got " + max, max > 1.02f && max < 1.07f);
-        assertTrue("Expected no secondary undershoot below 0.995, got " + minAfterPeak, minAfterPeak >= 0.995f);
+        assertTrue("Zero bounce should not overshoot, got " + maxZero, maxZero <= 1.0001f);
+        assertTrue("Default bounce should be subtle (2%-6%), got " + maxDefault, maxDefault > 1.02f && maxDefault < 1.06f);
+        assertTrue("Max bounce should overshoot more than default, got " + maxStrong, maxStrong > maxDefault + 0.05f && maxStrong < 1.20f);
     }
 
     @Test
@@ -70,5 +71,14 @@ public class LyricsLineStaggerPolicyTest {
         assertTrue(LyricsLineStaggerPolicy.shouldBounce(4, 5, 120));
         assertFalse(LyricsLineStaggerPolicy.shouldBounce(6, -1, -120));
         assertFalse(LyricsLineStaggerPolicy.shouldBounce(6, 5, 0));
+    }
+
+    private static float peakOf(int bouncePercent) {
+        float max = 0.0f;
+        for (int i = 1; i <= 200; i++) {
+            float v = LyricsLineStaggerPolicy.springProgress(i / 200.0f, bouncePercent);
+            if (v > max) max = v;
+        }
+        return max;
     }
 }

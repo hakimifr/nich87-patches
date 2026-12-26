@@ -293,6 +293,12 @@
     <string name="voidhack_lrclib_blur_unfocused_lyrics_summary">フォーカスされている行以外の歌詞にブラーをかけます。</string>
     <string name="voidhack_lrclib_staggered_lyrics_animation">歌詞の行スタッガーアニメーション</string>
     <string name="voidhack_lrclib_staggered_lyrics_animation_summary">同期歌詞の行を波のように時間差で動かし、控えめなバウンス効果を加えます。</string>
+    <string name="voidhack_lrclib_stagger_delay">スタッガー遅延</string>
+    <string name="voidhack_lrclib_stagger_delay_value">%1$d ms</string>
+    <string name="voidhack_lrclib_stagger_duration">アニメーション時間</string>
+    <string name="voidhack_lrclib_stagger_spring_bounce">スプリングバウンス</string>
+    <string name="voidhack_lrclib_stagger_percent_value">%1$d%%</string>
+    <string name="voidhack_lrclib_stagger_reset_defaults">アニメーション設定をリセット</string>
     <string name="voidhack_lrclib_keep_controls_visible">再生コントロールを常に表示</string>
     <string name="voidhack_lrclib_keep_controls_visible_summary">歌詞の表示中は、再生コントロールが自動で隠れなくなります。</string>
     <string name="voidhack_lrclib_frame_rate_limit">歌詞のフレームレート上限</string>

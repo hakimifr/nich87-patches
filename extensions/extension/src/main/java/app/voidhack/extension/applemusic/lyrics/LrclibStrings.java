@@ -86,6 +86,12 @@ final class LrclibStrings {
             case "settings_title_lyrics": return "Lyrics settings";
             case "staggered_lyrics_animation": return "Staggered lyrics animation";
             case "staggered_lyrics_animation_summary": return "Cascade synced lyric lines into place with a stronger stagger and subtle bounce.";
+            case "stagger_delay": return "Stagger delay";
+            case "stagger_delay_value": return String.format("%1$d ms", args);
+            case "stagger_duration": return "Animation duration";
+            case "stagger_spring_bounce": return "Spring bounce";
+            case "stagger_percent_value": return String.format("%1$d%%", args);
+            case "stagger_reset_defaults": return "Reset animation defaults";
             case "keep_controls_visible": return "Keep playback controls visible";
             case "keep_controls_visible_summary": return "Prevents playback controls from fading out automatically while lyrics are displayed.";
             case "frame_rate_limit": return "Lyrics frame rate limit";

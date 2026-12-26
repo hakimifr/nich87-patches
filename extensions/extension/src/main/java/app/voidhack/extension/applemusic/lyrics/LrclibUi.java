@@ -38,6 +38,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1161,13 +1162,68 @@ final class LrclibUi {
 
             if (hasLineStagger) {
                 LinearLayout staggerCard = page.card();
+                boolean staggerEnabled = LyricsLineStagger.isEnabled(activity);
                 page.addSwitchRow(
                         staggerCard,
                         LrclibStrings.text(activity, "staggered_lyrics_animation"),
                         LrclibStrings.text(activity, "staggered_lyrics_animation_summary"),
-                        LyricsLineStagger.isEnabled(activity),
-                        checked -> LyricsLineStagger.setEnabled(activity, checked)
+                        staggerEnabled,
+                        checked -> {
+                            LyricsLineStagger.setEnabled(activity, checked);
+                            rebuild[0].run();
+                        }
                 );
+                if (staggerEnabled) {
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_delay"),
+                            LyricsLineStaggerPolicy.MIN_STEP_MS,
+                            LyricsLineStaggerPolicy.MAX_STEP_MS,
+                            LyricsLineStaggerPolicy.STEP_INCREMENT_MS,
+                            LyricsLineStagger.getStepMs(activity),
+                            v -> LrclibStrings.text(activity, "stagger_delay_value", v),
+                            v -> LyricsLineStagger.setStepMs(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_duration"),
+                            LyricsLineStaggerPolicy.MIN_DURATION_PERCENT,
+                            LyricsLineStaggerPolicy.MAX_DURATION_PERCENT,
+                            LyricsLineStaggerPolicy.DURATION_INCREMENT_PERCENT,
+                            LyricsLineStagger.getDurationPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsLineStagger.setDurationPercent(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_spring_bounce"),
+                            LyricsLineStaggerPolicy.MIN_BOUNCE_PERCENT,
+                            LyricsLineStaggerPolicy.MAX_BOUNCE_PERCENT,
+                            LyricsLineStaggerPolicy.BOUNCE_INCREMENT_PERCENT,
+                            LyricsLineStagger.getBouncePercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsLineStagger.setBouncePercent(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    page.addActionRow(
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_reset_defaults"),
+                            page.accent,
+                            () -> {
+                                LyricsLineStagger.resetDefaults(activity);
+                                rebuild[0].run();
+                            }
+                    );
+                }
                 content.addView(staggerCard, page.cardParams());
             }
 
@@ -1965,6 +2021,61 @@ final class LrclibUi {
     private static String matchDescription(Context ctx, String key, String artist) {
         if (!key.startsWith("meta:")) return LrclibStrings.text(ctx, "match_recording");
         return LrclibStrings.text(ctx, artist.isEmpty() ? "match_title" : "match_metadata");
+    }
+
+    private interface IntFormatter {
+        String format(int value);
+    }
+
+    private static void addStaggerSlider(
+            Activity activity,
+            Page page,
+            LinearLayout card,
+            String title,
+            int min,
+            int max,
+            int step,
+            int current,
+            IntFormatter formatter,
+            IntConsumer onChanged) {
+        LinearLayout container = new LinearLayout(activity);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(page.dp(16), page.dp(12), page.dp(16), page.dp(8));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView titleView = page.text(title, 15, false, page.primary);
+        header.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView valueView = page.text(formatter.format(current), 14, false, page.secondary);
+        header.addView(valueView, -2, -2);
+        container.addView(header, -1, -2);
+
+        SeekBar slider = new SeekBar(activity);
+        slider.setMax((max - min) / step);
+        slider.setKeyProgressIncrement(1);
+        slider.setProgress((current - min) / step);
+        ColorStateList tint = ColorStateList.valueOf(page.accent);
+        slider.setProgressTintList(tint);
+        slider.setThumbTintList(tint);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int selected = min + progress * step;
+                valueView.setText(formatter.format(selected));
+                if (fromUser) {
+                    onChanged.accept(selected);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        container.addView(slider, -1, page.dp(40));
+        card.addView(container, -1, -2);
     }
 
     private static String automaticSourceKey() {
