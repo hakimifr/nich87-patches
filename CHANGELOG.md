@@ -1,3 +1,9 @@
+## [1.15.0-dev.14](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.13...v1.15.0-dev.14) (2026-12-26)
+
+### ✨ New Features
+
+* expose NPU (NNAPI) and GPU (WebGPU) backend options for vocal separation ([09d3f99](https://github.com/hakimifr/nich87-patches/commit/09d3f99e71908f515d126bc556accac3f6311aeb))
+
 ## [1.15.0-dev.13](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.12...v1.15.0-dev.13) (2026-12-26)
 
 ### ✨ New Features
