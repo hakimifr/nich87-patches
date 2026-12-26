@@ -1,3 +1,9 @@
+## [1.15.0-dev.12](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.11...v1.15.0-dev.12) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* add voidhackWordHighlights to instanceFields in LandscapeLyricsPreview ([5539c00](https://github.com/hakimifr/nich87-patches/commit/5539c0044d0d82ab353dc20358bb6d3f4e2d9bb8))
+
 ## [1.15.0-dev.11](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.10...v1.15.0-dev.11) (2026-12-26)
 
 ### ✨ New Features
