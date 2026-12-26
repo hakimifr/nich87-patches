@@ -1,3 +1,9 @@
+## [1.15.0-dev.11](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.10...v1.15.0-dev.11) (2026-12-26)
+
+### ✨ New Features
+
+* add karaoke gradient feather width slider ([db9cfbc](https://github.com/hakimifr/nich87-patches/commit/db9cfbc0cce2fa7de2b5a7fff7347ae5c66ca516))
+
 ## [1.15.0-dev.10](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.9...v1.15.0-dev.10) (2026-12-26)
 
 ### ✨ New Features
