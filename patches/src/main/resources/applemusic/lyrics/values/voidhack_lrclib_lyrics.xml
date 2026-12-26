@@ -299,6 +299,12 @@
     <string name="voidhack_lrclib_stagger_spring_bounce">Spring bounce</string>
     <string name="voidhack_lrclib_stagger_percent_value">%1$d%%</string>
     <string name="voidhack_lrclib_stagger_reset_defaults">Reset animation defaults</string>
+    <string name="voidhack_lrclib_karaoke_effects">Karaoke lyrics effects</string>
+    <string name="voidhack_lrclib_karaoke_effects_summary">Bolden letters as the karaoke feather passes and boost glow and lift for long-held words.</string>
+    <string name="voidhack_lrclib_karaoke_feather_bold">Feather boldening</string>
+    <string name="voidhack_lrclib_karaoke_long_word_glow">Long-word glow</string>
+    <string name="voidhack_lrclib_karaoke_long_word_lift">Long-word lift</string>
+    <string name="voidhack_lrclib_karaoke_reset_defaults">Reset karaoke effect defaults</string>
     <string name="voidhack_lrclib_keep_controls_visible">Keep playback controls visible</string>
     <string name="voidhack_lrclib_keep_controls_visible_summary">Prevents playback controls from fading out automatically while lyrics are displayed.</string>
     <string name="voidhack_lrclib_frame_rate_limit">Lyrics frame rate limit</string>

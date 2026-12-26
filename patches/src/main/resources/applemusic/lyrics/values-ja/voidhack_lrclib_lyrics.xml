@@ -299,6 +299,12 @@
     <string name="voidhack_lrclib_stagger_spring_bounce">スプリングバウンス</string>
     <string name="voidhack_lrclib_stagger_percent_value">%1$d%%</string>
     <string name="voidhack_lrclib_stagger_reset_defaults">アニメーション設定をリセット</string>
+    <string name="voidhack_lrclib_karaoke_effects">カラオケ歌詞エフェクト</string>
+    <string name="voidhack_lrclib_karaoke_effects_summary">グラデーション通過時に文字を太字風にし、長く歌う単語の光彩と浮き上がりを強調します。</string>
+    <string name="voidhack_lrclib_karaoke_feather_bold">グラデーション太字強調</string>
+    <string name="voidhack_lrclib_karaoke_long_word_glow">長い単語のグロー</string>
+    <string name="voidhack_lrclib_karaoke_long_word_lift">長い単語の浮き上がり</string>
+    <string name="voidhack_lrclib_karaoke_reset_defaults">カラオケエフェクト設定をリセット</string>
     <string name="voidhack_lrclib_keep_controls_visible">再生コントロールを常に表示</string>
     <string name="voidhack_lrclib_keep_controls_visible_summary">歌詞の表示中は、再生コントロールが自動で隠れなくなります。</string>
     <string name="voidhack_lrclib_frame_rate_limit">歌詞のフレームレート上限</string>

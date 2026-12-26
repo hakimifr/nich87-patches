@@ -373,7 +373,7 @@ final class LrclibUi {
                 page.dismiss();
             });
             utilCard.addView(page.separator(), page.sepParams());
-            String openSettingsKey = LyricsFeatures.lineStagger() || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
+            String openSettingsKey = LyricsFeatures.lineStagger() || LyricsFeatures.karaokeEffects() || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
                     || (LyricsFeatures.localLyrics() && LyricsFeatures.lrclib())
                     ? "open_settings_lyrics"
                     : (LyricsFeatures.localLyrics() ? "open_settings_local" : "open_settings");
@@ -1118,12 +1118,13 @@ final class LrclibUi {
         final boolean hasEditor = LyricsFeatures.editor();
         final boolean hasBlur = LyricsFeatures.blur() && LyricsBlur.isSupported();
         final boolean hasLineStagger = LyricsFeatures.lineStagger();
+        final boolean hasKaraokeEffects = LyricsFeatures.karaokeEffects();
         final boolean hasKeepControlsVisible = LyricsFeatures.keepControlsVisible();
         final boolean hasFrameRateLimit = LyricsFeatures.frameRateLimit();
         final boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         String titleKey;
-        if (hasBlur || hasLineStagger || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
+        if (hasBlur || hasLineStagger || hasKaraokeEffects || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
             titleKey = "settings_title_lyrics";
         } else if (hasLrclib) {
             titleKey = "settings_title";
@@ -1225,6 +1226,73 @@ final class LrclibUi {
                     );
                 }
                 content.addView(staggerCard, page.cardParams());
+            }
+
+            if (hasKaraokeEffects) {
+                LinearLayout karaokeCard = page.card();
+                boolean karaokeEnabled = LyricsKaraokeEffects.isEnabled(activity);
+                page.addSwitchRow(
+                        karaokeCard,
+                        LrclibStrings.text(activity, "karaoke_effects"),
+                        LrclibStrings.text(activity, "karaoke_effects_summary"),
+                        karaokeEnabled,
+                        checked -> {
+                            LyricsKaraokeEffects.setEnabled(activity, checked);
+                            rebuild[0].run();
+                        }
+                );
+                if (karaokeEnabled) {
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_feather_bold"),
+                            LyricsKaraokeEffectsPolicy.MIN_FEATHER_BOLD_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_FEATHER_BOLD_PERCENT,
+                            LyricsKaraokeEffectsPolicy.FEATHER_BOLD_STEP,
+                            LyricsKaraokeEffects.getFeatherBoldPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setFeatherBoldPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_long_word_glow"),
+                            LyricsKaraokeEffectsPolicy.MIN_GLOW_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_GLOW_PERCENT,
+                            LyricsKaraokeEffectsPolicy.GLOW_STEP,
+                            LyricsKaraokeEffects.getGlowPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setGlowPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_long_word_lift"),
+                            LyricsKaraokeEffectsPolicy.MIN_LIFT_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_LIFT_PERCENT,
+                            LyricsKaraokeEffectsPolicy.LIFT_STEP,
+                            LyricsKaraokeEffects.getLiftPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setLiftPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    page.addActionRow(
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_reset_defaults"),
+                            page.accent,
+                            () -> {
+                                LyricsKaraokeEffects.resetDefaults(activity);
+                                rebuild[0].run();
+                            }
+                    );
+                }
+                content.addView(karaokeCard, page.cardParams());
             }
 
             if (hasKeepControlsVisible) {

@@ -92,6 +92,12 @@ final class LrclibStrings {
             case "stagger_spring_bounce": return "Spring bounce";
             case "stagger_percent_value": return String.format("%1$d%%", args);
             case "stagger_reset_defaults": return "Reset animation defaults";
+            case "karaoke_effects": return "Karaoke lyrics effects";
+            case "karaoke_effects_summary": return "Bolden letters as the karaoke feather passes and boost glow and lift for long-held words.";
+            case "karaoke_feather_bold": return "Feather boldening";
+            case "karaoke_long_word_glow": return "Long-word glow";
+            case "karaoke_long_word_lift": return "Long-word lift";
+            case "karaoke_reset_defaults": return "Reset karaoke effect defaults";
             case "keep_controls_visible": return "Keep playback controls visible";
             case "keep_controls_visible_summary": return "Prevents playback controls from fading out automatically while lyrics are displayed.";
             case "frame_rate_limit": return "Lyrics frame rate limit";

@@ -1,0 +1,72 @@
+package app.voidhack.extension.applemusic.lyrics;
+
+/**
+ * Pure-JVM calculations for karaoke feather boldening and long-held word glow/lift.
+ */
+public final class LyricsKaraokeEffectsPolicy {
+    public static final int MIN_FEATHER_BOLD_PERCENT = 0;
+    public static final int MAX_FEATHER_BOLD_PERCENT = 100;
+    public static final int DEFAULT_FEATHER_BOLD_PERCENT = 55;
+    public static final int FEATHER_BOLD_STEP = 5;
+
+    public static final int MIN_GLOW_PERCENT = 100;
+    public static final int MAX_GLOW_PERCENT = 250;
+    public static final int DEFAULT_GLOW_PERCENT = 180;
+    public static final int GLOW_STEP = 10;
+
+    public static final int MIN_LIFT_PERCENT = 100;
+    public static final int MAX_LIFT_PERCENT = 300;
+    public static final int DEFAULT_LIFT_PERCENT = 180;
+    public static final int LIFT_STEP = 10;
+
+    // Android HWUI clamps/drops TextView setShadowLayer radii above 25 px.
+    static final float MAX_HWUI_SHADOW_RADIUS_PX = 25.0f;
+
+    private LyricsKaraokeEffectsPolicy() {}
+
+    public static int clampFeatherBoldPercent(int percent) {
+        return Math.max(MIN_FEATHER_BOLD_PERCENT, Math.min(MAX_FEATHER_BOLD_PERCENT, percent));
+    }
+
+    public static int clampGlowPercent(int percent) {
+        return Math.max(MIN_GLOW_PERCENT, Math.min(MAX_GLOW_PERCENT, percent));
+    }
+
+    public static int clampLiftPercent(int percent) {
+        return Math.max(MIN_LIFT_PERCENT, Math.min(MAX_LIFT_PERCENT, percent));
+    }
+
+    /** Horizontal micro-offset in dp for the lit-only feather boldening pass. */
+    public static float featherBoldOffsetDp(int percent) {
+        int clamped = clampFeatherBoldPercent(percent);
+        if (clamped == 0) return 0.0f;
+        return 0.25f + 0.45f * (clamped / 100.0f);
+    }
+
+    /** Peak alpha (0..255) for the lit-only feather boldening pass. */
+    public static int featherBoldAlpha(int percent) {
+        int clamped = clampFeatherBoldPercent(percent);
+        if (clamped == 0) return 0;
+        return Math.min(255, Math.round(255.0f * (0.25f + 0.50f * (clamped / 100.0f))));
+    }
+
+    /** Boosted shadow radius for long-held words, clamped to Android HWUI's 25 px limit. */
+    public static float glowRadiusPx(float baseRadiusPx, int glowPercent) {
+        if (baseRadiusPx <= 0.0f) return 0.0f;
+        int clamped = clampGlowPercent(glowPercent);
+        float scale = 1.0f + ((clamped - 100) / 100.0f) * 0.65f;
+        return Math.min(MAX_HWUI_SHADOW_RADIUS_PX, baseRadiusPx * scale);
+    }
+
+    /** Boosted shadow alpha (0..255) for long-held words (stock caps at ~128 / 50%). */
+    public static int glowAlpha(int baseAlpha, int glowPercent) {
+        if (baseAlpha <= 0) return 0;
+        int clamped = clampGlowPercent(glowPercent);
+        return Math.min(255, Math.round(baseAlpha * (clamped / 100.0f)));
+    }
+
+    /** Scaled vertical translationY target for long-held word lift. */
+    public static float scaledLiftPx(float baseLiftPx, int liftPercent) {
+        return baseLiftPx * (clampLiftPercent(liftPercent) / 100.0f);
+    }
+}
