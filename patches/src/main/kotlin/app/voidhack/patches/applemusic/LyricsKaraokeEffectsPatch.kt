@@ -293,10 +293,8 @@ private fun BytecodePatchContext.hookLongWordLift() {
     val settleStart = settleClass.methods.single {
         it.name == "onAnimationStart" && it.parameterTypes == listOf("Landroid/animation/Animator;")
     }
-    val settleReturnIdx = settleStart.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
-    check(settleReturnIdx > 0) { "Missing return-void in ${settleClass.type}.onAnimationStart" }
     settleStart.addInstruction(
-        settleReturnIdx,
+        0,
         "invoke-direct/range {p0 .. p0}, ${settleClass.type}->voidhackDropLongWordLift()V",
     )
 }
