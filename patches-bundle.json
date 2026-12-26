@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-26T21:02:06",
-  "description": "## [1.15.0-dev.16](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.15...v1.15.0-dev.16) (2026-12-26)\n\n### 🐛 Bug Fixes\n\n* call voidhackDropLongWordLift before p0 is clobbered in kka$g.onAnimationStart ([427fb9d](https://github.com/hakimifr/nich87-patches/commit/427fb9d66f5622e7b6999aa429b812dc3345f8f5))",
-  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.16/patches-1.15.0-dev.16.mpp",
+  "created_at": "2026-12-26T23:43:44",
+  "description": "## [1.15.0-dev.17](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.16...v1.15.0-dev.17) (2026-12-26)\n\n### ✨ New Features\n\n* apply karaoke emphasis and brighter fill to background lyrics ([f2bfeb9](https://github.com/hakimifr/nich87-patches/commit/f2bfeb9cec240d4b9d52e8e0a2ad69c497c20874))",
+  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.17/patches-1.15.0-dev.17.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.16"
+  "version": "1.15.0-dev.17"
 }

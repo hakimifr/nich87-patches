@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.15.0-dev.16",
+  "version": "1.15.0-dev.17",
   "patches": [
     {
       "name": "Add a song to multiple playlists",
@@ -1741,7 +1741,7 @@
     },
     {
       "name": "Karaoke lyrics effects",
-      "description": "Adds an iOS-style boldening sweep across the karaoke feather and stronger glow and lift for long-held words. Configurable in Lyrics settings.",
+      "description": "Adds an iOS-style boldening sweep across the karaoke feather, stronger glow and lift for long-held lead and background words, and a slightly brighter lit fill for background lyrics. Configurable in Lyrics settings.",
       "default": false,
       "category": null,
       "compatiblePackages": [

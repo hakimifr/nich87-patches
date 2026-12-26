@@ -1,3 +1,9 @@
+## [1.15.0-dev.17](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.16...v1.15.0-dev.17) (2026-12-26)
+
+### ✨ New Features
+
+* apply karaoke emphasis and brighter fill to background lyrics ([f2bfeb9](https://github.com/hakimifr/nich87-patches/commit/f2bfeb9cec240d4b9d52e8e0a2ad69c497c20874))
+
 ## [1.15.0-dev.16](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.15...v1.15.0-dev.16) (2026-12-26)
 
 ### 🐛 Bug Fixes
