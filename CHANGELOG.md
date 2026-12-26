@@ -1,3 +1,9 @@
+## [1.15.0-dev.16](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.15...v1.15.0-dev.16) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* call voidhackDropLongWordLift before p0 is clobbered in kka$g.onAnimationStart ([427fb9d](https://github.com/hakimifr/nich87-patches/commit/427fb9d66f5622e7b6999aa429b812dc3345f8f5))
+
 ## [1.15.0-dev.15](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.14...v1.15.0-dev.15) (2026-12-26)
 
 ### 🐛 Bug Fixes

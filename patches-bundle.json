@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-26T19:49:55",
-  "description": "## [1.15.0-dev.15](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.14...v1.15.0-dev.15) (2026-12-26)\n\n### 🐛 Bug Fixes\n\n* drop long-word lift back to baseline on settle and preserve native glow radius ([1b64ebb](https://github.com/hakimifr/nich87-patches/commit/1b64ebb6b45f9c56bd49d876e7ff641bcd94a575))",
-  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.15/patches-1.15.0-dev.15.mpp",
+  "created_at": "2026-12-26T21:02:06",
+  "description": "## [1.15.0-dev.16](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.15...v1.15.0-dev.16) (2026-12-26)\n\n### 🐛 Bug Fixes\n\n* call voidhackDropLongWordLift before p0 is clobbered in kka$g.onAnimationStart ([427fb9d](https://github.com/hakimifr/nich87-patches/commit/427fb9d66f5622e7b6999aa429b812dc3345f8f5))",
+  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.16/patches-1.15.0-dev.16.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.15"
+  "version": "1.15.0-dev.16"
 }
