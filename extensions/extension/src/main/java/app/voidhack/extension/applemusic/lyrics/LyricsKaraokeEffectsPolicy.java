@@ -77,8 +77,20 @@ public final class LyricsKaraokeEffectsPolicy {
         return Math.min(255, Math.round(baseAlpha * (clamped / 100.0f)));
     }
 
+    static final int BG_LIT_ALPHA_BOOST = 0x1F;
+    // Stay below LyricsKaraokeEffects.LIT_ALPHA_THRESHOLD (0xC0) so background fill never triggers lead-only feather boldening.
+    static final int MAX_BG_LIT_ALPHA = 0xB0;
+
     /** Scaled vertical translationY target for long-held word lift. */
     public static float scaledLiftPx(float baseLiftPx, int liftPercent) {
         return baseLiftPx * (clampLiftPercent(liftPercent) / 100.0f);
+    }
+
+    /** Lightens background lyrics' lit fill alpha (e.g. #59ffffff -> #78ffffff) while keeping RGB unchanged. */
+    public static int lightenedBgLitColor(int argb) {
+        int alpha = (argb >>> 24) & 0xFF;
+        if (alpha == 0) return argb;
+        int boosted = Math.max(alpha, Math.min(MAX_BG_LIT_ALPHA, alpha + BG_LIT_ALPHA_BOOST));
+        return (boosted << 24) | (argb & 0x00FFFFFF);
     }
 }

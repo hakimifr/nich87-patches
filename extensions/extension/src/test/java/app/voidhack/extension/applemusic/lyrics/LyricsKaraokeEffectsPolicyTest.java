@@ -48,4 +48,13 @@ public class LyricsKaraokeEffectsPolicyTest {
         assertEquals(-10.8f, LyricsKaraokeEffectsPolicy.scaledLiftPx(-6.0f, 180), 1e-4f);
         assertEquals(-18.0f, LyricsKaraokeEffectsPolicy.scaledLiftPx(-6.0f, 300), 1e-4f);
     }
+
+    @Test
+    public void backgroundLitColorBoostsAlphaPreservingRgbAndCap() {
+        assertEquals(0x78ffffff, LyricsKaraokeEffectsPolicy.lightenedBgLitColor(0x59ffffff));
+        assertEquals(0x78123456, LyricsKaraokeEffectsPolicy.lightenedBgLitColor(0x59123456));
+        assertEquals(0x00ffffff, LyricsKaraokeEffectsPolicy.lightenedBgLitColor(0x00ffffff));
+        assertEquals(0xB0ffffff, LyricsKaraokeEffectsPolicy.lightenedBgLitColor(0xA0ffffff));
+        assertEquals(0xD0ffffff, LyricsKaraokeEffectsPolicy.lightenedBgLitColor(0xD0ffffff));
+    }
 }

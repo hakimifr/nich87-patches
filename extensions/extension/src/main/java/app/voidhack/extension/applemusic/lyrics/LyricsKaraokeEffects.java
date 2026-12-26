@@ -13,7 +13,10 @@ import android.graphics.Shader;
 import android.view.View;
 import android.widget.TextView;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Runtime hooks wired by {@code LyricsKaraokeEffectsPatch} for iOS-style feather boldening
@@ -37,6 +40,8 @@ public final class LyricsKaraokeEffects {
     private static volatile float lastStockLiftPx;
 
     private static final Paint MASK_PAINT = createMaskPaint();
+    private static final Map<Object, Integer> BG_EMPHASIS_WORD_IDS =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     public interface LineHost {
         void voidhackSuperDispatchDraw(Canvas canvas);
@@ -264,6 +269,35 @@ public final class LyricsKaraokeEffects {
 
     public static boolean shouldDropLongWordLift(View view) {
         return view != null && isEnabled(view.getContext()) && getLiftPercent(view.getContext()) > 100;
+    }
+
+    public static int bgLitColor(int argb) {
+        Context ctx = appContext;
+        if (!isEnabled(ctx)) return argb;
+        return LyricsKaraokeEffectsPolicy.lightenedBgLitColor(argb);
+    }
+
+    public static boolean allowBgEmphasis(boolean isBg) {
+        return !isBg || isEnabled(appContext);
+    }
+
+    public static Integer getBgEmphasisWordId(Object holder) {
+        if (holder == null) return null;
+        return BG_EMPHASIS_WORD_IDS.get(holder);
+    }
+
+    public static void setBgEmphasisWordId(Object holder, Integer wordId) {
+        if (holder == null) return;
+        if (wordId == null) {
+            BG_EMPHASIS_WORD_IDS.remove(holder);
+        } else {
+            BG_EMPHASIS_WORD_IDS.put(holder, wordId);
+        }
+    }
+
+    public static void clearBgEmphasisWordId(Object holder) {
+        if (holder == null) return;
+        BG_EMPHASIS_WORD_IDS.remove(holder);
     }
 
     private static boolean hasLitStop(int[] colors) {

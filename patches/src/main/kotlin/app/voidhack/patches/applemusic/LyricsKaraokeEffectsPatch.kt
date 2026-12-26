@@ -7,11 +7,16 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction20t
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val KARAOKE_EFFECTS = "Lapp/voidhack/extension/applemusic/lyrics/LyricsKaraokeEffects;"
 private const val LINE_HOST = "Lapp/voidhack/extension/applemusic/lyrics/LyricsKaraokeEffects\$LineHost;"
@@ -23,7 +28,7 @@ private const val CANVAS = "Landroid/graphics/Canvas;"
 @Suppress("unused")
 val lyricsKaraokeEffectsPatch = bytecodePatch(
     name = "Karaoke lyrics effects",
-    description = "Adds an iOS-style boldening sweep across the karaoke feather and stronger glow and lift for long-held words. Configurable in Lyrics settings.",
+    description = "Adds an iOS-style boldening sweep across the karaoke feather, stronger glow and lift for long-held lead and background words, and a slightly brighter lit fill for background lyrics. Configurable in Lyrics settings.",
     default = false,
 ) {
     compatibleWith(appleMusicCompatibility)
@@ -32,6 +37,8 @@ val lyricsKaraokeEffectsPatch = bytecodePatch(
     execute {
         enableLyricsFeature("karaokeEffects")
         hookFeatherWidth()
+        hookBackgroundLitColor()
+        hookBackgroundLongWordEmphasis()
         hookFeatherBoldPass()
         hookLongWordGlow()
         hookLongWordLift()
@@ -297,4 +304,195 @@ private fun BytecodePatchContext.hookLongWordLift() {
         0,
         "invoke-direct/range {p0 .. p0}, ${settleClass.type}->voidhackDropLongWordLift()V",
     )
+}
+
+private fun BytecodePatchContext.hookBackgroundLitColor() {
+    val karaokeClass = mutableClassDefBy(InlinePronunciation.classDef.type)
+    val ctor = karaokeClass.methods.single { it.name == "<init>" }
+    val insns = ctor.instructions.toList()
+
+    // kka.<init> calls Context.getColor(I)I 6 times: H, I, lead lit (O/Q/R), lead unlit (P/Q/R),
+    // background lit (player_vibrant_35 -> X/Z/a0), background unlit (Y/Z/a0).
+    val getColorMoveIndices = mutableListOf<Int>()
+    for (i in 0 until insns.size - 1) {
+        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+        if (ref.definingClass == "Landroid/content/Context;" && ref.name == "getColor" &&
+            ref.parameterTypes == listOf("I") && ref.returnType == "I" &&
+            insns[i + 1].opcode == Opcode.MOVE_RESULT
+        ) {
+            getColorMoveIndices.add(i + 1)
+        }
+    }
+    check(getColorMoveIndices.size == 6) {
+        "Expected 6 Context.getColor calls in ${karaokeClass.type}.<init>, found ${getColorMoveIndices.size}"
+    }
+    val bgLitMoveIdx = getColorMoveIndices[4]
+    val intArrayPutsBefore = insns.subList(0, bgLitMoveIdx).count { insn ->
+        insn.opcode == Opcode.IPUT_OBJECT &&
+            ((insn as ReferenceInstruction).reference as FieldReference).let {
+                it.definingClass == karaokeClass.type && it.type == "[I"
+            }
+    }
+    val intArrayPutsAfter = insns.subList(bgLitMoveIdx + 1, insns.size).count { insn ->
+        insn.opcode == Opcode.IPUT_OBJECT &&
+            ((insn as ReferenceInstruction).reference as FieldReference).let {
+                it.definingClass == karaokeClass.type && it.type == "[I"
+            }
+    }
+    check(intArrayPutsBefore == 4 && intArrayPutsAfter == 4) {
+        "Unexpected int[] color array layout around background lit color in ${karaokeClass.type}.<init> " +
+            "(before=$intArrayPutsBefore, after=$intArrayPutsAfter)"
+    }
+
+    val colorReg = (insns[bgLitMoveIdx] as OneRegisterInstruction).registerA
+    ctor.addInstructions(
+        bgLitMoveIdx + 1,
+        """
+            invoke-static/range {v$colorReg .. v$colorReg}, $KARAOKE_EFFECTS->bgLitColor(I)I
+            move-result v$colorReg
+        """,
+    )
+}
+
+private fun BytecodePatchContext.hookBackgroundLongWordEmphasis() {
+    val karaokeClass = mutableClassDefBy(InlinePronunciation.classDef.type)
+    val innerPrefix = karaokeClass.type.dropLast(1) + "$"
+    val animateWord = karaokeClass.methods.single { method ->
+        method.returnType == "V" &&
+            method.parameterTypes.size == 5 &&
+            method.parameterTypes[0].startsWith(innerPrefix) &&
+            method.parameterTypes.subList(1, 5) == listOf("I", "I", "I", "Z") &&
+            method.implementation?.instructions?.any { insn ->
+                ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "KARAOKE_WORD_LIFT_TAG"
+            } == true
+    }
+    val impl = checkNotNull(animateWord.implementation) {
+        "Missing implementation on ${karaokeClass.type}.${animateWord.name}"
+    }
+    val holderType = animateWord.parameterTypes[0]
+    val insns = impl.instructions.toList()
+
+    // Discover the holder's active multi-syllable emphasis word ID field (kka$a.N: Ljava/lang/Integer;).
+    val emphasisWordIdField = insns
+        .filter { it.opcode == Opcode.IGET_OBJECT }
+        .map { (it as ReferenceInstruction).reference as FieldReference }
+        .filter { it.definingClass == holderType && it.type == "Ljava/lang/Integer;" }
+        .distinct()
+        .single()
+
+    // Locate `if-nez v<z>, :skip` immediately before `const/16 v<scratch>, 1000; if-lt v<dur>, v<scratch>, :skip`.
+    val gateIdx = (0 until insns.size - 2).single { i ->
+        insns[i].opcode == Opcode.IF_NEZ &&
+            insns[i + 1].opcode == Opcode.CONST_16 &&
+            (insns[i + 1] as NarrowLiteralInstruction).narrowLiteral == 1000 &&
+            insns[i + 2].opcode == Opcode.IF_LT
+    }
+    val zReg = (insns[gateIdx] as OneRegisterInstruction).registerA
+    val scratchReg = (insns[gateIdx + 1] as OneRegisterInstruction).registerA
+    val zParamReg = impl.registerCount - 1
+
+    // Collect all accesses to emphasisWordIdField inside animateWord and the non-emphasis `if (!z)` guard.
+    val fieldPutIndices = insns.indices.filter { idx ->
+        insns[idx].opcode == Opcode.IPUT_OBJECT &&
+            (insns[idx] as ReferenceInstruction).reference == emphasisWordIdField
+    }
+    val fieldGetIdx = insns.indices.single { idx ->
+        insns[idx].opcode == Opcode.IGET_OBJECT &&
+            (insns[idx] as ReferenceInstruction).reference == emphasisWordIdField
+    }
+    check(fieldPutIndices.size == 3) {
+        "Expected 3 writes to $emphasisWordIdField in ${karaokeClass.type}.${animateWord.name}, found ${fieldPutIndices.size}"
+    }
+    val nonEmphasisGuardIdx = fieldPutIndices.mapNotNull { putIdx ->
+        if (putIdx >= 2 &&
+            insns[putIdx - 2].opcode == Opcode.IF_NEZ &&
+            (insns[putIdx - 2] as OneRegisterInstruction).registerA == zParamReg &&
+            insns[putIdx - 1].opcode == Opcode.CONST_4 &&
+            (insns[putIdx - 1] as NarrowLiteralInstruction).narrowLiteral == 0
+        ) {
+            putIdx - 2
+        } else {
+            null
+        }
+    }.single()
+
+    // Apply edits in strictly descending instruction index order so earlier indices stay valid.
+    data class EditAction(val index: Int, val run: () -> Unit)
+    val actions = mutableListOf<EditAction>()
+
+    for (putIdx in fieldPutIndices) {
+        val put = insns[putIdx] as TwoRegisterInstruction
+        val valReg = put.registerA
+        val objReg = put.registerB
+        check(valReg < 16 && objReg < 16) {
+            "Expected low registers for $emphasisWordIdField write at $putIdx (val=v$valReg, obj=v$objReg)"
+        }
+        actions.add(EditAction(putIdx) {
+            animateWord.addInstruction(
+                putIdx + 1,
+                "invoke-static {v$objReg, v$valReg}, $KARAOKE_EFFECTS->setBgEmphasisWordId(Ljava/lang/Object;Ljava/lang/Integer;)V",
+            )
+            val afterLabel = impl.newLabelForIndex(putIdx + 2)
+            val bgLabel = impl.newLabelForIndex(putIdx + 1)
+            impl.addInstruction(putIdx + 1, BuilderInstruction20t(Opcode.GOTO_16, afterLabel))
+            impl.addInstruction(putIdx, BuilderInstruction21t(Opcode.IF_NEZ, zParamReg, bgLabel))
+        })
+    }
+
+    actions.add(EditAction(nonEmphasisGuardIdx) {
+        animateWord.replaceInstruction(nonEmphasisGuardIdx, "nop")
+    })
+
+    run {
+        val get = insns[fieldGetIdx] as TwoRegisterInstruction
+        val destReg = get.registerA
+        val objReg = get.registerB
+        actions.add(EditAction(fieldGetIdx) {
+            animateWord.addInstructions(
+                fieldGetIdx + 1,
+                """
+                    invoke-static/range {v$objReg .. v$objReg}, $KARAOKE_EFFECTS->getBgEmphasisWordId(Ljava/lang/Object;)Ljava/lang/Integer;
+                    move-result-object v$destReg
+                """,
+            )
+            val keepLeadLabel = impl.newLabelForIndex(fieldGetIdx + 3)
+            impl.addInstruction(fieldGetIdx + 1, BuilderInstruction21t(Opcode.IF_EQZ, zParamReg, keepLeadLabel))
+        })
+    }
+
+    actions.add(EditAction(gateIdx) {
+        val branch = impl.instructions[gateIdx] as BuilderInstruction21t
+        impl.replaceInstruction(gateIdx, BuilderInstruction21t(Opcode.IF_EQZ, scratchReg, branch.target))
+        animateWord.addInstructions(
+            gateIdx,
+            """
+                invoke-static/range {v$zReg .. v$zReg}, $KARAOKE_EFFECTS->allowBgEmphasis(Z)Z
+                move-result v$scratchReg
+            """,
+        )
+    })
+
+    actions.sortedByDescending { it.index }.forEach { it.run() }
+
+    // Clear the background emphasis word ID slot at every reset site outside animateWord.
+    var clearedResetSites = 0
+    for (method in karaokeClass.methods) {
+        if (method === animateWord) continue
+        val methodImpl = method.implementation ?: continue
+        val methodInsns = methodImpl.instructions.toList()
+        for (idx in methodInsns.indices.reversed()) {
+            val insn = methodInsns[idx]
+            if (insn.opcode != Opcode.IPUT_OBJECT) continue
+            if ((insn as ReferenceInstruction).reference != emphasisWordIdField) continue
+            val holderReg = (insn as TwoRegisterInstruction).registerB
+            method.addInstruction(
+                idx + 1,
+                "invoke-static/range {v$holderReg .. v$holderReg}, $KARAOKE_EFFECTS->clearBgEmphasisWordId(Ljava/lang/Object;)V",
+            )
+            clearedResetSites++
+        }
+    }
+    check(clearedResetSites >= 3) {
+        "Expected at least 3 reset sites for $emphasisWordIdField in ${karaokeClass.type}, found $clearedResetSites"
+    }
 }
