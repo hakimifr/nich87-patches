@@ -1,3 +1,9 @@
+## [1.15.0-dev.15](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.14...v1.15.0-dev.15) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* drop long-word lift back to baseline on settle and preserve native glow radius ([1b64ebb](https://github.com/hakimifr/nich87-patches/commit/1b64ebb6b45f9c56bd49d876e7ff641bcd94a575))
+
 ## [1.15.0-dev.14](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.13...v1.15.0-dev.14) (2026-12-26)
 
 ### ✨ New Features
