@@ -84,6 +84,8 @@ final class LrclibStrings {
             case "settings_title_local": return "Local lyrics";
             case "settings_entry_lyrics":
             case "settings_title_lyrics": return "Lyrics settings";
+            case "staggered_lyrics_animation": return "Staggered lyrics animation";
+            case "staggered_lyrics_animation_summary": return "Cascade synced lyric lines into place with a stronger stagger and subtle bounce.";
             case "keep_controls_visible": return "Keep playback controls visible";
             case "keep_controls_visible_summary": return "Prevents playback controls from fading out automatically while lyrics are displayed.";
             case "frame_rate_limit": return "Lyrics frame rate limit";

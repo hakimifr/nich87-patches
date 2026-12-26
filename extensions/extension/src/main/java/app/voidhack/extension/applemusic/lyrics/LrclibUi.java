@@ -372,7 +372,7 @@ final class LrclibUi {
                 page.dismiss();
             });
             utilCard.addView(page.separator(), page.sepParams());
-            String openSettingsKey = LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
+            String openSettingsKey = LyricsFeatures.lineStagger() || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
                     || (LyricsFeatures.localLyrics() && LyricsFeatures.lrclib())
                     ? "open_settings_lyrics"
                     : (LyricsFeatures.localLyrics() ? "open_settings_local" : "open_settings");
@@ -1116,12 +1116,13 @@ final class LrclibUi {
         final boolean hasPron = LyricsFeatures.pronunciation();
         final boolean hasEditor = LyricsFeatures.editor();
         final boolean hasBlur = LyricsFeatures.blur() && LyricsBlur.isSupported();
+        final boolean hasLineStagger = LyricsFeatures.lineStagger();
         final boolean hasKeepControlsVisible = LyricsFeatures.keepControlsVisible();
         final boolean hasFrameRateLimit = LyricsFeatures.frameRateLimit();
         final boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         String titleKey;
-        if (hasBlur || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
+        if (hasBlur || hasLineStagger || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
             titleKey = "settings_title_lyrics";
         } else if (hasLrclib) {
             titleKey = "settings_title";
@@ -1156,6 +1157,18 @@ final class LrclibUi {
                         checked -> LyricsBlur.setEnabled(activity, checked)
                 );
                 content.addView(blurCard, page.cardParams());
+            }
+
+            if (hasLineStagger) {
+                LinearLayout staggerCard = page.card();
+                page.addSwitchRow(
+                        staggerCard,
+                        LrclibStrings.text(activity, "staggered_lyrics_animation"),
+                        LrclibStrings.text(activity, "staggered_lyrics_animation_summary"),
+                        LyricsLineStagger.isEnabled(activity),
+                        checked -> LyricsLineStagger.setEnabled(activity, checked)
+                );
+                content.addView(staggerCard, page.cardParams());
             }
 
             if (hasKeepControlsVisible) {
