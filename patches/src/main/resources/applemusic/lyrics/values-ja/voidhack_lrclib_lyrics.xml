@@ -301,6 +301,7 @@
     <string name="voidhack_lrclib_stagger_reset_defaults">アニメーション設定をリセット</string>
     <string name="voidhack_lrclib_karaoke_effects">カラオケ歌詞エフェクト</string>
     <string name="voidhack_lrclib_karaoke_effects_summary">グラデーション通過時に文字を太字風にし、長く歌う単語の光彩と浮き上がりを強調します。</string>
+    <string name="voidhack_lrclib_karaoke_feather_width">グラデーション幅</string>
     <string name="voidhack_lrclib_karaoke_feather_bold">グラデーション太字強調</string>
     <string name="voidhack_lrclib_karaoke_long_word_glow">長い単語のグロー</string>
     <string name="voidhack_lrclib_karaoke_long_word_lift">長い単語の浮き上がり</string>

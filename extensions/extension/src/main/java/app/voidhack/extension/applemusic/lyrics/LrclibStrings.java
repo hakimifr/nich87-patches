@@ -94,6 +94,7 @@ final class LrclibStrings {
             case "stagger_reset_defaults": return "Reset animation defaults";
             case "karaoke_effects": return "Karaoke lyrics effects";
             case "karaoke_effects_summary": return "Bolden letters as the karaoke feather passes and boost glow and lift for long-held words.";
+            case "karaoke_feather_width": return "Feather width";
             case "karaoke_feather_bold": return "Feather boldening";
             case "karaoke_long_word_glow": return "Long-word glow";
             case "karaoke_long_word_lift": return "Long-word lift";

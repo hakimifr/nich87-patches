@@ -4,6 +4,11 @@ package app.voidhack.extension.applemusic.lyrics;
  * Pure-JVM calculations for karaoke feather boldening and long-held word glow/lift.
  */
 public final class LyricsKaraokeEffectsPolicy {
+    public static final int MIN_FEATHER_WIDTH_PERCENT = 25;
+    public static final int MAX_FEATHER_WIDTH_PERCENT = 300;
+    public static final int DEFAULT_FEATHER_WIDTH_PERCENT = 100;
+    public static final int FEATHER_WIDTH_STEP = 5;
+
     public static final int MIN_FEATHER_BOLD_PERCENT = 0;
     public static final int MAX_FEATHER_BOLD_PERCENT = 100;
     public static final int DEFAULT_FEATHER_BOLD_PERCENT = 55;
@@ -23,6 +28,15 @@ public final class LyricsKaraokeEffectsPolicy {
     static final float MAX_HWUI_SHADOW_RADIUS_PX = 25.0f;
 
     private LyricsKaraokeEffectsPolicy() {}
+
+    public static int clampFeatherWidthPercent(int percent) {
+        return Math.max(MIN_FEATHER_WIDTH_PERCENT, Math.min(MAX_FEATHER_WIDTH_PERCENT, percent));
+    }
+
+    public static float scaledFeatherWidthPx(float baseWidthPx, int widthPercent) {
+        if (baseWidthPx <= 0.0f) return baseWidthPx;
+        return baseWidthPx * (clampFeatherWidthPercent(widthPercent) / 100.0f);
+    }
 
     public static int clampFeatherBoldPercent(int percent) {
         return Math.max(MIN_FEATHER_BOLD_PERCENT, Math.min(MAX_FEATHER_BOLD_PERCENT, percent));

@@ -36,6 +36,13 @@ public class LyricsKaraokeEffectsPolicyTest {
     }
 
     @Test
+    public void featherWidthScalesAndClampsCleanly() {
+        assertEquals(20.0f, LyricsKaraokeEffectsPolicy.scaledFeatherWidthPx(80.0f, 10), 1e-4f);
+        assertEquals(80.0f, LyricsKaraokeEffectsPolicy.scaledFeatherWidthPx(80.0f, 100), 1e-4f);
+        assertEquals(240.0f, LyricsKaraokeEffectsPolicy.scaledFeatherWidthPx(80.0f, 400), 1e-4f);
+    }
+
+    @Test
     public void longWordLiftScalesNegativeTranslationProportionally() {
         assertEquals(-6.0f, LyricsKaraokeEffectsPolicy.scaledLiftPx(-6.0f, 100), 1e-4f);
         assertEquals(-10.8f, LyricsKaraokeEffectsPolicy.scaledLiftPx(-6.0f, 180), 1e-4f);

@@ -31,10 +31,68 @@ val lyricsKaraokeEffectsPatch = bytecodePatch(
 
     execute {
         enableLyricsFeature("karaokeEffects")
+        hookFeatherWidth()
         hookFeatherBoldPass()
         hookLongWordGlow()
         hookLongWordLift()
     }
+}
+
+private fun BytecodePatchContext.hookFeatherWidth() {
+    val karaokeClass = mutableClassDefBy(InlinePronunciation.classDef.type)
+    val ctor = karaokeClass.methods.single { it.name == "<init>" }
+
+    // Capture application context from the karaoke adapter constructor.
+    val ctxParamIdx = ctor.parameterTypes.indexOf("Landroid/content/Context;")
+    check(ctxParamIdx >= 0) { "Missing Context parameter in ${karaokeClass.type}.<init>" }
+    val ctxParamReg = 1 + ctor.parameterTypes.take(ctxParamIdx).sumOf { if (it == "J" || it == "D") 2 else 1 }
+    ctor.addInstruction(
+        0,
+        "invoke-static/range {p$ctxParamReg .. p$ctxParamReg}, $KARAOKE_EFFECTS->captureContext(Landroid/content/Context;)V",
+    )
+
+    // Discover b0 (lyrics_karaoke_gradient_feather_width): the last float field populated from Resources.getDimension(I)F.
+    val ctorInsns = ctor.instructions.toList()
+    val dimenFields = mutableListOf<FieldReference>()
+    for (i in ctorInsns.indices) {
+        val ref = (ctorInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+        if (ref.definingClass == "Landroid/content/res/Resources;" && ref.name == "getDimension" && ref.returnType == "F") {
+            for (j in i + 1 until minOf(i + 5, ctorInsns.size)) {
+                if (ctorInsns[j].opcode == Opcode.IPUT) {
+                    val field = (ctorInsns[j] as ReferenceInstruction).reference as FieldReference
+                    if (field.definingClass == karaokeClass.type && field.type == "F") {
+                        dimenFields.add(field)
+                        break
+                    }
+                }
+            }
+        }
+    }
+    check(dimenFields.size >= 2) {
+        "Expected lift and feather-width dimension fields in ${karaokeClass.type}.<init>, found ${dimenFields.size}"
+    }
+    val featherWidthField = dimenFields.last()
+
+    var hookedReads = 0
+    for (method in karaokeClass.methods) {
+        val impl = method.implementation ?: continue
+        val insns = impl.instructions.toList()
+        for (idx in insns.indices.reversed()) {
+            val insn = insns[idx]
+            if (insn.opcode != Opcode.IGET) continue
+            if ((insn as ReferenceInstruction).reference != featherWidthField) continue
+            val destReg = (insn as TwoRegisterInstruction).registerA
+            method.addInstructions(
+                idx + 1,
+                """
+                    invoke-static/range {v$destReg .. v$destReg}, $KARAOKE_EFFECTS->featherWidth(F)F
+                    move-result v$destReg
+                """,
+            )
+            hookedReads++
+        }
+    }
+    check(hookedReads > 0) { "Could not locate feather-width reads in ${karaokeClass.type}" }
 }
 
 private fun BytecodePatchContext.hookFeatherBoldPass() {

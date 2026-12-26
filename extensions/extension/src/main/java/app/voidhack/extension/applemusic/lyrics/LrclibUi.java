@@ -1247,6 +1247,19 @@ final class LrclibUi {
                             activity,
                             page,
                             karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_feather_width"),
+                            LyricsKaraokeEffectsPolicy.MIN_FEATHER_WIDTH_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_FEATHER_WIDTH_PERCENT,
+                            LyricsKaraokeEffectsPolicy.FEATHER_WIDTH_STEP,
+                            LyricsKaraokeEffects.getFeatherWidthPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setFeatherWidthPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
                             LrclibStrings.text(activity, "karaoke_feather_bold"),
                             LyricsKaraokeEffectsPolicy.MIN_FEATHER_BOLD_PERCENT,
                             LyricsKaraokeEffectsPolicy.MAX_FEATHER_BOLD_PERCENT,

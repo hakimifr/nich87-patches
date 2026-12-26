@@ -22,12 +22,15 @@ import java.util.List;
 public final class LyricsKaraokeEffects {
     private static final String PREFS_NAME = "voidhack_lyrics_karaoke_effects";
     private static final String ENABLED = "enabled";
+    private static final String FEATHER_WIDTH_PERCENT = "feather_width_percent";
     private static final String FEATHER_BOLD_PERCENT = "feather_bold_percent";
     private static final String GLOW_PERCENT = "glow_percent";
     private static final String LIFT_PERCENT = "lift_percent";
     private static final int LIT_ALPHA_THRESHOLD = 0xC0;
 
+    private static volatile Context appContext;
     private static volatile Boolean cachedEnabled;
+    private static volatile Integer cachedFeatherWidth;
     private static volatile Integer cachedFeatherBold;
     private static volatile Integer cachedGlow;
     private static volatile Integer cachedLift;
@@ -51,6 +54,39 @@ public final class LyricsKaraokeEffects {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         return paint;
+    }
+
+    public static void captureContext(Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+    }
+
+    public static int getFeatherWidthPercent(Context context) {
+        Integer cached = cachedFeatherWidth;
+        if (cached != null) return cached;
+        Context ctx = context != null ? context : appContext;
+        int value = ctx == null
+                ? LyricsKaraokeEffectsPolicy.DEFAULT_FEATHER_WIDTH_PERCENT
+                : LyricsKaraokeEffectsPolicy.clampFeatherWidthPercent(
+                        prefs(ctx).getInt(FEATHER_WIDTH_PERCENT, LyricsKaraokeEffectsPolicy.DEFAULT_FEATHER_WIDTH_PERCENT));
+        if (ctx != null) cachedFeatherWidth = value;
+        return value;
+    }
+
+    public static void setFeatherWidthPercent(Context context, int percent) {
+        int clamped = LyricsKaraokeEffectsPolicy.clampFeatherWidthPercent(percent);
+        cachedFeatherWidth = clamped;
+        if (context != null) {
+            captureContext(context);
+            prefs(context).edit().putInt(FEATHER_WIDTH_PERCENT, clamped).apply();
+        }
+    }
+
+    public static float featherWidth(float baseWidthPx) {
+        Context ctx = appContext;
+        if (!isEnabled(ctx)) return baseWidthPx;
+        return LyricsKaraokeEffectsPolicy.scaledFeatherWidthPx(baseWidthPx, getFeatherWidthPercent(ctx));
     }
 
     public static boolean isEnabled(Context context) {
@@ -127,6 +163,7 @@ public final class LyricsKaraokeEffects {
     }
 
     public static void resetDefaults(Context context) {
+        setFeatherWidthPercent(context, LyricsKaraokeEffectsPolicy.DEFAULT_FEATHER_WIDTH_PERCENT);
         setFeatherBoldPercent(context, LyricsKaraokeEffectsPolicy.DEFAULT_FEATHER_BOLD_PERCENT);
         setGlowPercent(context, LyricsKaraokeEffectsPolicy.DEFAULT_GLOW_PERCENT);
         setLiftPercent(context, LyricsKaraokeEffectsPolicy.DEFAULT_LIFT_PERCENT);
