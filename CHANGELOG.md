@@ -1,3 +1,14 @@
+## [1.15.0-dev.9](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.8...v1.15.0-dev.9) (2026-12-26)
+
+### ✨ New Features
+
+* add lyrics scroll speed slider with slower default and softer spring ([4f1e22f](https://github.com/hakimifr/nich87-patches/commit/4f1e22fdb95dc80c98427eafe1cbce505a4c2d6c))
+* slow down default lyrics stagger and add stagger and spring sliders ([6feb849](https://github.com/hakimifr/nich87-patches/commit/6feb849d55b1f3f45192542140f411c1c52d6a8d))
+
+### 🐛 Bug Fixes
+
+* disable bottom lyrics fade overlay when unfocused blur is enabled ([0208abb](https://github.com/hakimifr/nich87-patches/commit/0208abb1ae5cef53bb48939e1f4dc5c0baac42f7))
+
 ## [1.15.0-dev.8](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.7...v1.15.0-dev.8) (2026-12-26)
 
 ### ✨ New Features
