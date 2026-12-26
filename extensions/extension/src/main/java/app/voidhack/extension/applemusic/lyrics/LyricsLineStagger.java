@@ -8,18 +8,18 @@ import android.view.ViewPropertyAnimator;
 
 /**
  * Runtime hook wired by {@code LyricsLineStaggerPatch} to enhance Apple Music's
- * lyrics RecyclerView move animations with configurable line stagger, duration, and spring bounce.
+ * lyrics RecyclerView move animations with configurable scroll speed, line stagger, and spring bounce.
  */
 public final class LyricsLineStagger {
     private static final String PREFS_NAME = "voidhack_lyrics_stagger";
     private static final String ENABLED = "enabled";
     private static final String STEP_MS = "step_ms";
-    private static final String DURATION_PERCENT = "duration_percent";
+    private static final String SCROLL_SPEED_PERCENT = "scroll_speed_percent";
     private static final String BOUNCE_PERCENT = "bounce_percent";
 
     private static volatile Boolean cachedEnabled;
     private static volatile Integer cachedStepMs;
-    private static volatile Integer cachedDurationPercent;
+    private static volatile Integer cachedScrollSpeedPercent;
     private static volatile Integer cachedBouncePercent;
     private static volatile int cachedInterpolatorBounce = -1;
     private static volatile TimeInterpolator cachedInterpolator;
@@ -61,22 +61,22 @@ public final class LyricsLineStagger {
         }
     }
 
-    public static int getDurationPercent(Context context) {
-        Integer cached = cachedDurationPercent;
+    public static int getScrollSpeedPercent(Context context) {
+        Integer cached = cachedScrollSpeedPercent;
         if (cached != null) return cached;
         int value = context == null
-                ? LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT
-                : LyricsLineStaggerPolicy.clampDurationPercent(
-                        prefs(context).getInt(DURATION_PERCENT, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT));
-        cachedDurationPercent = value;
+                ? LyricsLineStaggerPolicy.DEFAULT_SCROLL_SPEED_PERCENT
+                : LyricsLineStaggerPolicy.clampScrollSpeedPercent(
+                        prefs(context).getInt(SCROLL_SPEED_PERCENT, LyricsLineStaggerPolicy.DEFAULT_SCROLL_SPEED_PERCENT));
+        cachedScrollSpeedPercent = value;
         return value;
     }
 
-    public static void setDurationPercent(Context context, int percent) {
-        int clamped = LyricsLineStaggerPolicy.clampDurationPercent(percent);
-        cachedDurationPercent = clamped;
+    public static void setScrollSpeedPercent(Context context, int percent) {
+        int clamped = LyricsLineStaggerPolicy.clampScrollSpeedPercent(percent);
+        cachedScrollSpeedPercent = clamped;
         if (context != null) {
-            prefs(context).edit().putInt(DURATION_PERCENT, clamped).apply();
+            prefs(context).edit().putInt(SCROLL_SPEED_PERCENT, clamped).apply();
         }
     }
 
@@ -101,7 +101,7 @@ public final class LyricsLineStagger {
 
     public static void resetDefaults(Context context) {
         setStepMs(context, LyricsLineStaggerPolicy.DEFAULT_STEP_MS);
-        setDurationPercent(context, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT);
+        setScrollSpeedPercent(context, LyricsLineStaggerPolicy.DEFAULT_SCROLL_SPEED_PERCENT);
         setBouncePercent(context, LyricsLineStaggerPolicy.DEFAULT_BOUNCE_PERCENT);
     }
 
@@ -116,9 +116,9 @@ public final class LyricsLineStagger {
         if (!isEnabled(context)) return;
         long baseDuration = animator.getDuration();
         int stepMs = getStepMs(context);
-        int durationPercent = getDurationPercent(context);
+        int scrollSpeed = getScrollSpeedPercent(context);
         int bouncePercent = getBouncePercent(context);
-        animator.setDuration(LyricsLineStaggerPolicy.scaledDurationMs(baseDuration, durationPercent));
+        animator.setDuration(LyricsLineStaggerPolicy.scaledDurationMs(baseDuration, scrollSpeed));
         long delay = LyricsLineStaggerPolicy.staggerDelayMs(holderPos, anchorPos, baseDuration, deltaY, stepMs);
         animator.setStartDelay(delay);
         if (LyricsLineStaggerPolicy.shouldBounce(holderPos, anchorPos, deltaY)) {

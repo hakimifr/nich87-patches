@@ -33,10 +33,11 @@ public class LyricsLineStaggerPolicyTest {
     }
 
     @Test
-    public void durationScaleSlowsDownDefaultGlide() {
-        assertEquals(900L, LyricsLineStaggerPolicy.scaledDurationMs(750L, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT));
-        assertEquals(576L, LyricsLineStaggerPolicy.scaledDurationMs(480L, LyricsLineStaggerPolicy.DEFAULT_DURATION_PERCENT));
+    public void lowerScrollSpeedSlowsDownDefaultGlide() {
+        assertEquals(1071L, LyricsLineStaggerPolicy.scaledDurationMs(750L, LyricsLineStaggerPolicy.DEFAULT_SCROLL_SPEED_PERCENT));
+        assertEquals(1875L, LyricsLineStaggerPolicy.scaledDurationMs(750L, LyricsLineStaggerPolicy.MIN_SCROLL_SPEED_PERCENT));
         assertEquals(750L, LyricsLineStaggerPolicy.scaledDurationMs(750L, 100));
+        assertEquals(600L, LyricsLineStaggerPolicy.scaledDurationMs(750L, LyricsLineStaggerPolicy.MAX_SCROLL_SPEED_PERCENT));
     }
 
     @Test

@@ -1192,13 +1192,13 @@ final class LrclibUi {
                             activity,
                             page,
                             staggerCard,
-                            LrclibStrings.text(activity, "stagger_duration"),
-                            LyricsLineStaggerPolicy.MIN_DURATION_PERCENT,
-                            LyricsLineStaggerPolicy.MAX_DURATION_PERCENT,
-                            LyricsLineStaggerPolicy.DURATION_INCREMENT_PERCENT,
-                            LyricsLineStagger.getDurationPercent(activity),
+                            LrclibStrings.text(activity, "stagger_scroll_speed"),
+                            LyricsLineStaggerPolicy.MIN_SCROLL_SPEED_PERCENT,
+                            LyricsLineStaggerPolicy.MAX_SCROLL_SPEED_PERCENT,
+                            LyricsLineStaggerPolicy.SCROLL_SPEED_INCREMENT_PERCENT,
+                            LyricsLineStagger.getScrollSpeedPercent(activity),
                             v -> LrclibStrings.text(activity, "stagger_percent_value", v),
-                            v -> LyricsLineStagger.setDurationPercent(activity, v)
+                            v -> LyricsLineStagger.setScrollSpeedPercent(activity, v)
                     );
                     staggerCard.addView(page.separator(), page.sepParams());
                     addStaggerSlider(

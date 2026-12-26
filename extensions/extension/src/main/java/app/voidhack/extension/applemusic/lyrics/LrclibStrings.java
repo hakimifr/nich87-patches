@@ -88,7 +88,7 @@ final class LrclibStrings {
             case "staggered_lyrics_animation_summary": return "Cascade synced lyric lines into place with a stronger stagger and subtle bounce.";
             case "stagger_delay": return "Stagger delay";
             case "stagger_delay_value": return String.format("%1$d ms", args);
-            case "stagger_duration": return "Animation duration";
+            case "stagger_scroll_speed": return "Scroll speed";
             case "stagger_spring_bounce": return "Spring bounce";
             case "stagger_percent_value": return String.format("%1$d%%", args);
             case "stagger_reset_defaults": return "Reset animation defaults";

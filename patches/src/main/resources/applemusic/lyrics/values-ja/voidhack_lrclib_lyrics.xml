@@ -295,7 +295,7 @@
     <string name="voidhack_lrclib_staggered_lyrics_animation_summary">同期歌詞の行を波のように時間差で動かし、控えめなバウンス効果を加えます。</string>
     <string name="voidhack_lrclib_stagger_delay">スタッガー遅延</string>
     <string name="voidhack_lrclib_stagger_delay_value">%1$d ms</string>
-    <string name="voidhack_lrclib_stagger_duration">アニメーション時間</string>
+    <string name="voidhack_lrclib_stagger_scroll_speed">スクロール速度</string>
     <string name="voidhack_lrclib_stagger_spring_bounce">スプリングバウンス</string>
     <string name="voidhack_lrclib_stagger_percent_value">%1$d%%</string>
     <string name="voidhack_lrclib_stagger_reset_defaults">アニメーション設定をリセット</string>

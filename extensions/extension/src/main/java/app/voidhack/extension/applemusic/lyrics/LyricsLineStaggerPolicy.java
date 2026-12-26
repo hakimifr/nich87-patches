@@ -11,10 +11,10 @@ public final class LyricsLineStaggerPolicy {
     public static final int DEFAULT_STEP_MS = 75;
     public static final int STEP_INCREMENT_MS = 5;
 
-    public static final int MIN_DURATION_PERCENT = 75;
-    public static final int MAX_DURATION_PERCENT = 160;
-    public static final int DEFAULT_DURATION_PERCENT = 120;
-    public static final int DURATION_INCREMENT_PERCENT = 5;
+    public static final int MIN_SCROLL_SPEED_PERCENT = 40;
+    public static final int MAX_SCROLL_SPEED_PERCENT = 125;
+    public static final int DEFAULT_SCROLL_SPEED_PERCENT = 70;
+    public static final int SCROLL_SPEED_INCREMENT_PERCENT = 5;
 
     public static final int MIN_BOUNCE_PERCENT = 0;
     public static final int MAX_BOUNCE_PERCENT = 100;
@@ -24,7 +24,7 @@ public final class LyricsLineStaggerPolicy {
     private static final double STEP_DECAY = 0.90;
     private static final float REFERENCE_DURATION_MS = 750.0f;
     private static final float MIN_TEMPO_SCALE = 0.60f;
-    private static final double OMEGA_N = 7.5;
+    private static final double OMEGA_N = 6.8;
 
     private LyricsLineStaggerPolicy() {}
 
@@ -32,17 +32,18 @@ public final class LyricsLineStaggerPolicy {
         return Math.max(MIN_STEP_MS, Math.min(MAX_STEP_MS, stepMs));
     }
 
-    public static int clampDurationPercent(int percent) {
-        return Math.max(MIN_DURATION_PERCENT, Math.min(MAX_DURATION_PERCENT, percent));
+    public static int clampScrollSpeedPercent(int percent) {
+        return Math.max(MIN_SCROLL_SPEED_PERCENT, Math.min(MAX_SCROLL_SPEED_PERCENT, percent));
     }
 
     public static int clampBouncePercent(int percent) {
         return Math.max(MIN_BOUNCE_PERCENT, Math.min(MAX_BOUNCE_PERCENT, percent));
     }
 
-    public static long scaledDurationMs(long baseDurationMs, int durationPercent) {
+    public static long scaledDurationMs(long baseDurationMs, int scrollSpeedPercent) {
         long base = baseDurationMs > 0L ? baseDurationMs : (long) REFERENCE_DURATION_MS;
-        return Math.round(base * (clampDurationPercent(durationPercent) / 100.0));
+        int speed = clampScrollSpeedPercent(scrollSpeedPercent);
+        return Math.round(base * (100.0 / speed));
     }
 
     public static long staggerDelayMs(int holderPos, int anchorPos, long moveDurationMs, int deltaY) {
