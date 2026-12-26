@@ -1,3 +1,13 @@
+## [1.15.0-dev.8](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.7...v1.15.0-dev.8) (2026-12-26)
+
+### ✨ New Features
+
+* add staggered lyrics animation with subtle bounce ([caaeef4](https://github.com/hakimifr/nich87-patches/commit/caaeef42c334449dd1a7f61930ef551699d5a8a5))
+
+### 🐛 Bug Fixes
+
+* apply TTML spatial lyricOffset for binaural playback ([b2f3880](https://github.com/hakimifr/nich87-patches/commit/b2f388040e8b35c346f682fee64bab178774cc37))
+
 ## [1.15.0-dev.1](https://github.com/hakimifr/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-26)
 
 ### ✨ New Features
