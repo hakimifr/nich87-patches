@@ -7,6 +7,7 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
 import java.lang.ref.WeakReference;
@@ -30,6 +31,10 @@ public final class LyricsBlur {
         int lyricsBlurFirstAnchor();
         int lyricsBlurAnchor();
         boolean lyricsBlurIsBrowsing();
+    }
+
+    public interface FadeHost {
+        void lyricsBlurSetBottomFadeEnabled(boolean enabled);
     }
 
     private LyricsBlur() {}
@@ -136,10 +141,12 @@ public final class LyricsBlur {
             this.adapter = adapter;
             this.recycler = recycler;
             enabled = isEnabled(recycler.getContext());
+            syncBottomFade(!enabled);
         }
 
         void setEnabled(boolean value) {
             enabled = value;
+            syncBottomFade(!enabled);
             if (enabled) {
                 requestRefresh();
             } else {
@@ -244,13 +251,24 @@ public final class LyricsBlur {
             pendingObserver = null;
         }
 
+        private void syncBottomFade(boolean allowBottomFade) {
+            for (ViewParent parent = recycler.getParent(); parent != null; parent = parent.getParent()) {
+                if (parent instanceof FadeHost host) {
+                    host.lyricsBlurSetBottomFadeEnabled(allowBottomFade);
+                    return;
+                }
+            }
+        }
+
         void dispose() {
             recycler.removeOnAttachStateChangeListener(this);
             onViewDetachedFromWindow(recycler);
+            syncBottomFade(true);
         }
 
         @Override
         public void onViewAttachedToWindow(View view) {
+            syncBottomFade(!enabled);
             requestRefresh();
         }
 

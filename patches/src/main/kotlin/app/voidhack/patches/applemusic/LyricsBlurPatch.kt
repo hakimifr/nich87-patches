@@ -30,6 +30,7 @@ private const val VIEW = "Landroid/view/View;"
 private const val GROUP = "Landroid/view/ViewGroup;"
 private const val HOOK = "Lapp/voidhack/extension/applemusic/lyrics/LyricsBlur;"
 private const val BRIDGE = "Lapp/voidhack/extension/applemusic/lyrics/LyricsBlur\$Adapter;"
+private const val FADE_HOST = "Lapp/voidhack/extension/applemusic/lyrics/LyricsBlur\$FadeHost;"
 private const val LINE = "Lcom/apple/android/music/ttml/javanative/model/LyricsLine\$LyricsLineNative;"
 
 @Suppress("unused")
@@ -45,6 +46,7 @@ val lyricsBlurPatch = bytecodePatch(
         val holderType = lyricsViewHolderType()
         enableLyricsFeature("blur")
         optimizeKaraokeMask()
+        disableBottomFadeWhenBlurred()
 
         val karaoke = InlinePronunciation.classDef
         val timedBase = mutableClassDefBy(checkNotNull(karaoke.superclass))
@@ -218,6 +220,36 @@ val lyricsBlurPatch = bytecodePatch(
             0, "invoke-static/range {p1 .. p2}, $HOOK->onScrollState(${GROUP}I)V",
         )
     }
+}
+
+private fun BytecodePatchContext.disableBottomFadeWhenBlurred() {
+    val fadeLayout = mutableClassDefBy("Lcom/apple/android/music/common/views/AlphaGradientFrameLayout;")
+    val initAttrs = fadeLayout.methods.single {
+        it.parameterTypes == listOf("Landroid/util/AttributeSet;", "I") && it.returnType == "V"
+    }
+    val edgeFlags = initAttrs.instructions
+        .filter { it.opcode == Opcode.IPUT_BOOLEAN }
+        .map { (it as ReferenceInstruction).reference as FieldReference }
+        .filter { it.definingClass == fadeLayout.type && it.type == "Z" }
+    check(edgeFlags.size == 4) {
+        "Expected 4 edge fade boolean flags in AlphaGradientFrameLayout, found ${edgeFlags.size}"
+    }
+    val bottomFadeField = edgeFlags[1]
+    fadeLayout.interfaces.add(FADE_HOST)
+    fadeLayout.addBlurMethod(
+        "lyricsBlurSetBottomFadeEnabled",
+        listOf("Z"),
+        "V",
+        3,
+        """
+            iget-boolean v0, p0, $bottomFadeField
+            if-eq v0, p1, :done
+            iput-boolean p1, p0, $bottomFadeField
+            invoke-virtual {p0}, ${fadeLayout.type}->invalidate()V
+            :done
+            return-void
+        """,
+    )
 }
 
 private fun BytecodePatchContext.optimizeKaraokeMask() {
