@@ -1,3 +1,13 @@
+## [1.15.0-dev.10](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.9...v1.15.0-dev.10) (2026-12-26)
+
+### ✨ New Features
+
+* add karaoke feather boldening and long-word glow and lift sliders ([ba8ee4c](https://github.com/hakimifr/nich87-patches/commit/ba8ee4c577986def32dc9846f560298c0b993440))
+
+### 🐛 Bug Fixes
+
+* preserve controls-visible bottom fade when unfocused lyrics blur is enabled ([736e7a8](https://github.com/hakimifr/nich87-patches/commit/736e7a8deb536995916fe47b2151a5d210305fe2))
+
 ## [1.15.0-dev.9](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.8...v1.15.0-dev.9) (2026-12-26)
 
 ### ✨ New Features
