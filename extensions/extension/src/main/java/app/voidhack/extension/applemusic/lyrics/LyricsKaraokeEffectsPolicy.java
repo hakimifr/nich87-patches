@@ -64,12 +64,10 @@ public final class LyricsKaraokeEffectsPolicy {
         return Math.min(255, Math.round(255.0f * (0.25f + 0.50f * (clamped / 100.0f))));
     }
 
-    /** Boosted shadow radius for long-held words, clamped to Android HWUI's 25 px limit. */
+    /** Preserves Apple Music's native shadow radius (clamped to HWUI's 25 px limit) so the glow gets brighter without turning blobby. */
     public static float glowRadiusPx(float baseRadiusPx, int glowPercent) {
         if (baseRadiusPx <= 0.0f) return 0.0f;
-        int clamped = clampGlowPercent(glowPercent);
-        float scale = 1.0f + ((clamped - 100) / 100.0f) * 0.65f;
-        return Math.min(MAX_HWUI_SHADOW_RADIUS_PX, baseRadiusPx * scale);
+        return Math.min(MAX_HWUI_SHADOW_RADIUS_PX, baseRadiusPx);
     }
 
     /** Boosted shadow alpha (0..255) for long-held words (stock caps at ~128 / 50%). */

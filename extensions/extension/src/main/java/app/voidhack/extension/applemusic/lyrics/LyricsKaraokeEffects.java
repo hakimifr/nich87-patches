@@ -34,6 +34,7 @@ public final class LyricsKaraokeEffects {
     private static volatile Integer cachedFeatherBold;
     private static volatile Integer cachedGlow;
     private static volatile Integer cachedLift;
+    private static volatile float lastStockLiftPx;
 
     private static final Paint MASK_PAINT = createMaskPaint();
 
@@ -252,8 +253,17 @@ public final class LyricsKaraokeEffects {
     }
 
     public static float longWordLift(View view, float baseLiftPx) {
+        lastStockLiftPx = baseLiftPx;
         if (view == null || !isEnabled(view.getContext())) return baseLiftPx;
         return LyricsKaraokeEffectsPolicy.scaledLiftPx(baseLiftPx, getLiftPercent(view.getContext()));
+    }
+
+    public static float stockLiftPx() {
+        return lastStockLiftPx;
+    }
+
+    public static boolean shouldDropLongWordLift(View view) {
+        return view != null && isEnabled(view.getContext()) && getLiftPercent(view.getContext()) > 100;
     }
 
     private static boolean hasLitStop(int[] colors) {

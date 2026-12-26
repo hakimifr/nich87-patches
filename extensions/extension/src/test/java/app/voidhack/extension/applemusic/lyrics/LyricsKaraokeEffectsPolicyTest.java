@@ -29,9 +29,9 @@ public class LyricsKaraokeEffectsPolicyTest {
 
         float stockRadius = LyricsKaraokeEffectsPolicy.glowRadiusPx(12.0f, 100);
         float boostedRadius = LyricsKaraokeEffectsPolicy.glowRadiusPx(12.0f, 180);
-        float clampedRadius = LyricsKaraokeEffectsPolicy.glowRadiusPx(22.0f, 250);
+        float clampedRadius = LyricsKaraokeEffectsPolicy.glowRadiusPx(30.0f, 250);
         assertEquals(12.0f, stockRadius, 1e-4f);
-        assertTrue(boostedRadius > stockRadius && boostedRadius <= 25.0f);
+        assertEquals(12.0f, boostedRadius, 1e-4f);
         assertEquals(25.0f, clampedRadius, 1e-4f);
     }
 

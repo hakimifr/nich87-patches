@@ -238,4 +238,65 @@ private fun BytecodePatchContext.hookLongWordLift() {
             """,
         )
     }
+    // Also hook kka$g.onAnimationStart (the long-word settle listener) so elevated words spring back to stock kka.J.
+    val c0Method = insns.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .single { it.definingClass == karaokeAdapterType && it.parameterTypes == listOf("F", "F", "[Landroid/view/View;") }
+    var settleType: String? = null
+    classDefForEach { clazz ->
+        if (settleType != null) return@classDefForEach
+        if (clazz.superclass != "Landroid/animation/AnimatorListenerAdapter;") return@classDefForEach
+        val fields = clazz.instanceFields.toList()
+        if (fields.size != 2) return@classDefForEach
+        if (fields.none { it.type == CUSTOM_TEXT } || fields.none { it.type == "Landroid/animation/ValueAnimator;" }) {
+            return@classDefForEach
+        }
+        val hasResetPivot = clazz.methods.any { method ->
+            method.name == "onAnimationEnd" && method.implementation?.instructions?.any { insn ->
+                ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.name == "resetPivot"
+            } == true
+        }
+        if (hasResetPivot) settleType = clazz.type
+    }
+    val settleClass = mutableClassDefBy(checkNotNull(settleType) {
+        "Could not locate karaoke long-word settle listener (kka\$g)."
+    })
+    val settleViewField = settleClass.instanceFields.single { it.type == CUSTOM_TEXT }
+    settleClass.addQualityHelperMethod(
+        "voidhackDropLongWordLift",
+        emptyList(),
+        "V",
+        6,
+        com.android.tools.smali.dexlib2.AccessFlags.PRIVATE.value,
+        """
+            iget-object v0, p0, $settleViewField
+            invoke-static {v0}, $KARAOKE_EFFECTS->shouldDropLongWordLift(Landroid/view/View;)Z
+            move-result v1
+            if-eqz v1, :done
+            invoke-virtual {v0}, Landroid/view/View;->getTranslationY()F
+            move-result v1
+            invoke-static {}, $KARAOKE_EFFECTS->stockLiftPx()F
+            move-result v2
+            cmpl-float v3, v1, v2
+            if-eqz v3, :done
+            const/4 v3, 1
+            new-array v3, v3, [Landroid/view/View;
+            const/4 v4, 0
+            aput-object v0, v3, v4
+            invoke-static {v1, v2, v3}, $c0Method
+            move-result-object v0
+            if-eqz v0, :done
+            invoke-virtual {v0}, Landroid/animation/Animator;->start()V
+            :done
+            return-void
+        """,
+    )
+    val settleStart = settleClass.methods.single {
+        it.name == "onAnimationStart" && it.parameterTypes == listOf("Landroid/animation/Animator;")
+    }
+    val settleReturnIdx = settleStart.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+    check(settleReturnIdx > 0) { "Missing return-void in ${settleClass.type}.onAnimationStart" }
+    settleStart.addInstruction(
+        settleReturnIdx,
+        "invoke-direct/range {p0 .. p0}, ${settleClass.type}->voidhackDropLongWordLift()V",
+    )
 }
