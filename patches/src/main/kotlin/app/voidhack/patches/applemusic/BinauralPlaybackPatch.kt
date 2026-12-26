@@ -31,6 +31,7 @@ private const val SCORE = "Lcom/google/android/exoplayer2/trackselection/Default
 private const val LIST = "Ljava/util/ArrayList;"
 private const val SPATIAL = "Lapp/voidhack/extension/applemusic/quality/SpatialRenditions;"
 private const val SONG = "Lcom/apple/android/music/playback/model/PlayerMediaItem;"
+private const val TIME_PROCESSOR = "Lcom/apple/android/music/ttml/SongInfoTimeProcessor;"
 private const val PREFER_BINAURAL = "$BINAURAL->voidhackPreferBinaural($CONTEXT)Z"
 
 private object SelectMusicTracks : Fingerprint(
@@ -45,6 +46,7 @@ internal val binauralStreamsPatch = bytecodePatch {
     dependsOn(audioQualityBasePatch)
     execute {
         reportPlayingRendition()
+        applySpatialLyricsOffset()
         requestBinauralStreams()
         selectCachedRendition()
         selectBinauralTracks()
@@ -322,4 +324,38 @@ private fun BytecodePatchContext.reportPlayingRendition() {
         move-result-object v0
         invoke-static {p1, v0}, $SPATIAL->onPlayingGroup(Ljava/lang/Object;Ljava/lang/String;)V
     """, ExternalLabel("native", formatChanged.getInstruction(0)))
+}
+
+private fun BytecodePatchContext.applySpatialLyricsOffset() {
+    val processor = mutableClassDefBy(TIME_PROCESSOR)
+    val applyOffset = processor.methods.single {
+        it.name == "applyLyricsOffset" && it.parameterTypes == listOf("Z") && it.returnType == "V"
+    }
+    val applyOffsetNative = applyOffset.instructions
+        .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .single { it.name == "applyLyricsOffset_" && it.parameterTypes == listOf("Z") && it.returnType == "V" }
+    applyOffset.addInstructions(0, """
+        invoke-static {p0, p1}, $SPATIAL->resolveLyricsOffset(Ljava/lang/Object;Z)Z
+        move-result p1
+    """)
+
+    processor.addQualityHelperMethod(
+        "voidhackSyncSpatialLyricsOffset", emptyList(), "V", 2, AccessFlags.PRIVATE.value,
+        """
+            invoke-static {p0}, $SPATIAL->pendingLyricsOffset(Ljava/lang/Object;)I
+            move-result v0
+            if-ltz v0, :done
+            invoke-virtual {p0, v0}, $applyOffsetNative
+            :done
+            return-void
+        """,
+    )
+    val processEvents = processor.methods.single {
+        it.name == "processEvents" && it.returnType == "J" &&
+            it.parameterTypes.take(2) == listOf(SONG_INFO_PTR, "J")
+    }
+    processEvents.addInstruction(
+        0,
+        "invoke-direct/range {p0 .. p0}, $TIME_PROCESSOR->voidhackSyncSpatialLyricsOffset()V",
+    )
 }
