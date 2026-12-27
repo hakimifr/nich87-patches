@@ -1,3 +1,9 @@
+## [1.15.0-dev.20](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.19...v1.15.0-dev.20) (2026-12-27)
+
+### ✨ New Features
+
+* add continuous lyrics across tracks ([daec1db](https://github.com/hakimifr/nich87-patches/commit/daec1dbcf7ab3704a080797fc4b1b21af1fc91a4))
+
 ## [1.15.0-dev.19](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.18...v1.15.0-dev.19) (2026-12-27)
 
 ### ✨ New Features
