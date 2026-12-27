@@ -1,3 +1,9 @@
+## [1.15.0-dev.19](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.18...v1.15.0-dev.19) (2026-12-27)
+
+### ✨ New Features
+
+* splice Dolby Atmos MP4 edit-list overlap at track boundaries ([d7c2322](https://github.com/hakimifr/nich87-patches/commit/d7c23228aea8854121edc0728be659ece5160c0b))
+
 ## [1.15.0-dev.18](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.17...v1.15.0-dev.18) (2026-12-26)
 
 ### ✨ New Features
