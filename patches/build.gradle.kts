@@ -214,7 +214,7 @@ tasks.named<JavaCompile>("compileTestJava") {
             "LocalLrcParser.java", "LocalLrcMatcher.java", "LocalTtmlLyrics.java", "LyricsLrcExporter.java",
             "OfficialLyricsTtml.java", "LyricsEditTtml.java", "LyricsEditorModel.java", "LyricsInterludes.java",
             "LyricsFeatures.java", "ExternalLyricsPolicy.java", "LyricsBlurPolicy.java", "LyricsLineStaggerPolicy.java", "LyricsKaraokeEffectsPolicy.java", "LyricsInterludeTimingPolicy.java", "TimedPronunciation.java", "LyricsScrollHost.java",
-            "LyricsScrollSyncPolicy.java", "LyricsPillVisibilityPolicy.java", "LyricsFrameRatePolicy.java")
+            "LyricsScrollSyncPolicy.java", "LyricsPillVisibilityPolicy.java", "LyricsFrameRatePolicy.java", "ContinuousLyricsPolicy.java")
     })
     source(project(":extensions:extension").file("src/main/java/app/voidhack/extension/applemusic/immersive/ImmersivePolicy.java"))
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/tablet") {

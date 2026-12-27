@@ -568,6 +568,7 @@ public final class LrclibController {
                 refreshAllBadgesNow();
             });
         }
+        ContinuousLyrics.onLyricsRendered(fragment, songInfoPtr);
     }
 
     public static boolean onEditTimedLyric(Object fragment, View anchor, Object nativeLine, Runnable share) {
