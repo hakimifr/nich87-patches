@@ -124,6 +124,8 @@ public final class ContinuousLyrics {
     private static volatile Class<?> cachedTimedBaseClass;
     private static volatile Field cachedFragmentSongPtrField;
     private static volatile Field cachedFragmentAdapterField;
+    private static volatile Field cachedFragmentWordAdapterField;
+    private static volatile Field cachedFragmentLineAdapterField;
     private static volatile Field cachedFragmentLayoutMgrField;
     private static volatile Field cachedFragmentHandlerField;
     private static volatile Field cachedFragmentPlaybackItemField;
@@ -906,6 +908,135 @@ public final class ContinuousLyrics {
         }
     }
 
+    private static ContinuousLyricsPolicy.TrackSegmentSpan getActiveSegment(ActiveMerged active) {
+        if (active == null || active.layout == null || active.layout.segments.isEmpty()) return null;
+        List<ContinuousLyricsPolicy.TrackSegmentSpan> segments = active.layout.segments;
+        int idx = active.activeSegmentIndex;
+        if (idx >= 0 && idx < segments.size()) {
+            ContinuousLyricsPolicy.TrackSegmentSpan seg = segments.get(idx);
+            if (seg.adamId == active.activeAdamId) return seg;
+        }
+        ContinuousLyricsPolicy.TrackSegmentSpan byId =
+                active.layout.findSegmentByAdamId(active.activeAdamId);
+        if (byId != null) return byId;
+        return active.layout.findSegmentByRole(ContinuousLyricsPolicy.SegmentRole.CURRENT);
+    }
+
+    private static boolean isWordTimingEnabled() {
+        try {
+            Class<?> lyricsPrefs = Class.forName("o7c");
+            int mode = asInt(lyricsPrefs.getMethod("b").invoke(null), 2);
+            if (mode == 2) return true;
+            if (mode == 1) {
+                Class<?> flags = Class.forName("tsf");
+                return Boolean.TRUE.equals(flags.getMethod("g").invoke(null));
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static Object selectAdapterForSegment(Object fragment, ActiveMerged active, Object fallback) {
+        ContinuousLyricsPolicy.TrackSegmentSpan seg = getActiveSegment(active);
+        if (seg == null || fragment == null) return fallback;
+        boolean wantWord = seg.wordTiming && isWordTimingEnabled();
+        Object desired = wantWord
+                ? getFragmentWordAdapter(fragment)
+                : getFragmentLineAdapter(fragment);
+        return desired != null ? desired : fallback;
+    }
+
+    private static void switchAdapterForMerged(
+            Object fragment,
+            ViewGroup recycler,
+            Object oldAdapter,
+            Object newAdapter,
+            FragmentSession session,
+            Object newSongPtr,
+            ActiveMerged newActive) throws Exception {
+        Object oldSongPtr = getFragmentSongInfoPtr(fragment);
+        ActiveMerged oldActive = oldSongPtr != null ? MERGED_BY_SONG_PTR.get(oldSongPtr) : null;
+
+        int removedTopLines = 0;
+        if (oldActive != null
+                && !oldActive.layout.segments.isEmpty()
+                && !newActive.layout.segments.isEmpty()) {
+            ContinuousLyricsPolicy.TrackSegmentSpan oldFirst = oldActive.layout.segments.get(0);
+            ContinuousLyricsPolicy.TrackSegmentSpan newFirst = newActive.layout.segments.get(0);
+            if (oldFirst.adamId != newFirst.adamId && oldFirst.footerLineIndex >= 0) {
+                removedTopLines = oldFirst.footerLineIndex + 1;
+            }
+        }
+        int oldInterlude = getAdapterInterludeIndex(oldAdapter);
+        int removedTopRows = removedTopLines
+                + ((oldInterlude >= 0 && oldInterlude < removedTopLines) ? 1 : 0);
+
+        // Preserve the visible lines across the adapter swap so the handoff does not jump to
+        // the start of the merged document while the new track's first lyric has not begun.
+        int anchorPos = -1;
+        int anchorTopPx = 0;
+        Object layoutMgr = getFragmentLayoutManager(fragment);
+        if (layoutMgr != null) {
+            anchorPos = asInt(callNoArgs(layoutMgr, "e1"), -1);
+            if (anchorPos >= 0 && recycler.getChildCount() > 0) {
+                View firstChild = recycler.getChildAt(0);
+                if (firstChild != null) {
+                    anchorTopPx = firstChild.getTop() - recycler.getPaddingTop();
+                }
+            }
+        }
+
+        try {
+            Method cancel = findMethod(oldAdapter.getClass(), "v");
+            if (cancel != null) cancel.invoke(oldAdapter);
+        } catch (Throwable ignored) {
+        }
+
+        // Initialize the target adapter fully before attaching it, mirroring B2's reset path.
+        callOneArg(newAdapter, "R", getSongInfoPtrClass(), newSongPtr);
+        updateAdapterFields(newAdapter, newSongPtr, newActive.layout, 0);
+
+        setFragmentAdapter(fragment, newAdapter);
+        setFragmentSongInfoPtr(fragment, newSongPtr);
+        session.currentSongPtr = newSongPtr;
+        MERGED_BY_SONG_PTR.put(newSongPtr, newActive);
+        LyricsInterludes.setActiveSong(newSongPtr);
+        if (oldSongPtr != null && oldSongPtr != newSongPtr) {
+            MERGED_BY_SONG_PTR.remove(oldSongPtr);
+        }
+
+        clearRecycledViewPool(recycler);
+        Class<?> recyclerAdapterCls = Class.forName("androidx.recyclerview.widget.RecyclerView$f");
+        Method setAdapter = findMethod(recycler.getClass(), "setAdapter", recyclerAdapterCls);
+        if (setAdapter != null) setAdapter.invoke(recycler, newAdapter);
+
+        if (layoutMgr != null && anchorPos >= 0) {
+            int targetPos = Math.max(0, anchorPos - removedTopRows);
+            Method scrollToPosWithOffset = findMethod(layoutMgr.getClass(), "u1", int.class, int.class);
+            if (scrollToPosWithOffset != null) {
+                scrollToPosWithOffset.invoke(layoutMgr, targetPos, anchorTopPx);
+            }
+        }
+
+        if (newAdapter instanceof LyricsBlur.Adapter) {
+            LyricsBlur.onRowsChanged((LyricsBlur.Adapter) newAdapter);
+        }
+        triggerProcessEvents(fragment);
+        final Object frag = fragment;
+        MAIN.postDelayed(() -> triggerProcessEvents(frag), 150);
+    }
+
+    private static void clearRecycledViewPool(ViewGroup recycler) {
+        try {
+            Object pool = callNoArgs(recycler, "getRecycledViewPool");
+            if (pool == null) return;
+            Method clear = findMethod(pool.getClass(), "a");
+            if (clear != null) clear.invoke(pool);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void applyMergedToAdapter(
             Object fragment,
             ViewGroup recycler,
@@ -915,6 +1046,13 @@ public final class ContinuousLyrics {
             ActiveMerged newActive) throws Exception {
         Object oldSongPtr = getFragmentSongInfoPtr(fragment);
         ActiveMerged oldActive = oldSongPtr != null ? MERGED_BY_SONG_PTR.get(oldSongPtr) : null;
+
+        Object desiredAdapter = selectAdapterForSegment(fragment, newActive, adapter);
+        if (desiredAdapter != null && desiredAdapter != adapter) {
+            switchAdapterForMerged(
+                    fragment, recycler, adapter, desiredAdapter, session, newSongPtr, newActive);
+            return;
+        }
 
         int oldLineCount = getAdapterLineCount(adapter);
         int oldInterlude = getAdapterInterludeIndex(adapter);
@@ -1724,6 +1862,22 @@ public final class ContinuousLyrics {
                     }
                 }
 
+                // The fragment owns both timed adapters (line-synced fvf and word-synced kka);
+                // g0 is one of them at a time. Cache them so we can swap on timing changes.
+                if (cachedTimedBaseClass != null) {
+                    for (Field f : fragCls.getDeclaredFields()) {
+                        if (Modifier.isStatic(f.getModifiers())) continue;
+                        Class<?> t = f.getType();
+                        if (t == cachedTimedBaseClass || t.getSuperclass() != cachedTimedBaseClass) continue;
+                        f.setAccessible(true);
+                        if (isWordAdapterClass(t)) {
+                            if (cachedFragmentWordAdapterField == null) cachedFragmentWordAdapterField = f;
+                        } else if (cachedFragmentLineAdapterField == null) {
+                            cachedFragmentLineAdapterField = f;
+                        }
+                    }
+                }
+
                 // Walk superclass chain for Handler (P) and PlaybackItem (c)
                 Class<?> playbackItemCls = Class.forName("com.apple.android.music.model.PlaybackItem");
                 for (Class<?> cur = fragCls; cur != null && cur != Object.class; cur = cur.getSuperclass()) {
@@ -1771,6 +1925,37 @@ public final class ContinuousLyrics {
             }
         }
         return false;
+    }
+
+    private static boolean isWordAdapterClass(Class<?> cls) {
+        // kka has the word-timing flag c0; fvf does not.
+        Field c0 = findDeclaredField(cls, "c0");
+        return c0 != null && c0.getType() == boolean.class;
+    }
+
+    private static Object getFragmentWordAdapter(Object fragment) {
+        ensureFragmentReflection(fragment);
+        try {
+            return cachedFragmentWordAdapterField != null ? cachedFragmentWordAdapterField.get(fragment) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object getFragmentLineAdapter(Object fragment) {
+        ensureFragmentReflection(fragment);
+        try {
+            return cachedFragmentLineAdapterField != null ? cachedFragmentLineAdapterField.get(fragment) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void setFragmentAdapter(Object fragment, Object adapter) throws Exception {
+        ensureFragmentReflection(fragment);
+        if (cachedFragmentAdapterField != null) {
+            cachedFragmentAdapterField.set(fragment, adapter);
+        }
     }
 
     private static Object getFragmentSongInfoPtr(Object fragment) {

@@ -81,6 +81,7 @@ public final class ContinuousLyricsPolicy {
         public final int firstLineIndex;
         public final int lastLineIndex;
         public final int footerLineIndex;
+        public final boolean wordTiming;
         public final String writersText;
 
         public TrackSegmentSpan(
@@ -93,6 +94,7 @@ public final class ContinuousLyricsPolicy {
                 int firstLineIndex,
                 int lastLineIndex,
                 int footerLineIndex,
+                boolean wordTiming,
                 String writersText) {
             this.role = role;
             this.adamId = adamId;
@@ -103,6 +105,7 @@ public final class ContinuousLyricsPolicy {
             this.firstLineIndex = firstLineIndex;
             this.lastLineIndex = lastLineIndex;
             this.footerLineIndex = footerLineIndex;
+            this.wordTiming = wordTiming;
             this.writersText = writersText == null ? "" : writersText;
         }
     }
@@ -371,6 +374,7 @@ public final class ContinuousLyricsPolicy {
                     firstLineIndex,
                     lastLineIndex,
                     footerLineIndex,
+                    seg.wordTiming,
                     seg.writersText));
         }
 
@@ -544,15 +548,90 @@ public final class ContinuousLyricsPolicy {
             p.removeChild(p.getFirstChild());
         }
 
-        Element span = outDoc.createElementNS(TTML_NS, "span");
-        span.setAttribute("begin", begin);
-        span.setAttribute("end", end);
-        span.setTextContent(leadText.toString());
-        p.appendChild(span);
+        appendTimedTextSpans(outDoc, p, TTML_NS, leadText.toString(), begin, end);
 
         for (Element bg : backingVocals) {
             p.appendChild(bg);
         }
+    }
+
+    private static void appendTimedTextSpans(
+            Document outDoc, Element parent, String ns, String text, String begin, String end) {
+        long beginMs = parseTimestampMs(begin);
+        long endMs = parseTimestampMs(end);
+        List<String> chunks = splitTimedTextChunks(text);
+        if (beginMs < 0L || endMs <= beginMs || chunks.size() <= 1) {
+            Element span = outDoc.createElementNS(ns, "span");
+            span.setAttribute("begin", begin);
+            span.setAttribute("end", end);
+            span.setTextContent(text);
+            parent.appendChild(span);
+            return;
+        }
+
+        int totalChars = 0;
+        for (String chunk : chunks) {
+            totalChars += Math.max(1, chunk.length());
+        }
+        long cursor = beginMs;
+        long totalMs = endMs - beginMs;
+        for (int i = 0; i < chunks.size(); i++) {
+            String chunk = chunks.get(i);
+            long spanEnd;
+            if (i == chunks.size() - 1) {
+                spanEnd = endMs;
+            } else {
+                long step = Math.max(1L, totalMs * Math.max(1, chunk.length()) / totalChars);
+                spanEnd = Math.min(endMs, cursor + step);
+                if (spanEnd <= cursor) spanEnd = Math.min(endMs, cursor + 1L);
+            }
+            long spanBegin = Math.min(cursor, Math.max(beginMs, spanEnd - 1L));
+            Element span = outDoc.createElementNS(ns, "span");
+            span.setAttribute("begin", formatTimestampMs(spanBegin));
+            span.setAttribute("end", formatTimestampMs(spanEnd));
+            span.setTextContent(chunk);
+            parent.appendChild(span);
+            cursor = spanEnd;
+        }
+    }
+
+    private static List<String> splitTimedTextChunks(String text) {
+        List<String> chunks = new ArrayList<>();
+        if (text == null || text.isEmpty()) return chunks;
+        int n = text.length();
+        int i = 0;
+        while (i < n) {
+            int start = i;
+            while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+            while (i < n && !Character.isWhitespace(text.charAt(i))) i++;
+            while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+            if (i > start) chunks.add(text.substring(start, i));
+        }
+        if (chunks.size() == 1 && n > 10) {
+            // Space-less scripts (CJK) still need multiple word views in the word adapter;
+            // a single singleLine TextView would clip past the line width.
+            String only = chunks.get(0);
+            boolean hasWhitespace = false;
+            for (int c = 0; c < only.length(); c++) {
+                if (Character.isWhitespace(only.charAt(c))) {
+                    hasWhitespace = true;
+                    break;
+                }
+            }
+            if (!hasWhitespace) {
+                chunks.clear();
+                int step = 4;
+                for (int pos = 0; pos < only.length(); ) {
+                    int next = Math.min(only.length(), pos + step);
+                    if (next < only.length() && Character.isHighSurrogate(only.charAt(next - 1))) {
+                        next++;
+                    }
+                    chunks.add(only.substring(pos, next));
+                    pos = next;
+                }
+            }
+        }
+        return chunks;
     }
 
     private static Element mergeAuxTracks(
@@ -654,11 +733,7 @@ public final class ContinuousLyricsPolicy {
         while (textEl.getFirstChild() != null) {
             textEl.removeChild(textEl.getFirstChild());
         }
-        Element span = outDoc.createElementNS(APPLE_NS, "span");
-        span.setAttribute("begin", begin);
-        span.setAttribute("end", end);
-        span.setTextContent(leadText.toString());
-        textEl.appendChild(span);
+        appendTimedTextSpans(outDoc, textEl, APPLE_NS, leadText.toString(), begin, end);
         for (Element bg : backingVocals) {
             textEl.appendChild(bg);
         }
@@ -773,21 +848,9 @@ public final class ContinuousLyricsPolicy {
         if (timing.isEmpty()) {
             timing = getAttrByLocalName(root, "timing");
         }
-        if ("Word".equalsIgnoreCase(timing)) return true;
+        if (!timing.isEmpty()) return "Word".equalsIgnoreCase(timing);
         for (Element p : paragraphs) {
-            if (hasTimedSpan(p)) return true;
-        }
-        return false;
-    }
-
-    private static boolean hasTimedSpan(Element element) {
-        for (Node n = element.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (!(n instanceof Element)) continue;
-            Element el = (Element) n;
-            if ("span".equals(el.getLocalName()) && el.hasAttribute("begin") && el.hasAttribute("end")) {
-                return true;
-            }
-            if (hasTimedSpan(el)) return true;
+            if (hasTimedLeadSpan(p)) return true;
         }
         return false;
     }

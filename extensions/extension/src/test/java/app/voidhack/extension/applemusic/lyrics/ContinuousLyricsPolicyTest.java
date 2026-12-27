@@ -270,6 +270,8 @@ public class ContinuousLyricsPolicyTest {
 
         Document doc = parse(merged.ttml);
         assertEquals("Word", doc.getDocumentElement().getAttributeNS(APPLE_NS, "timing"));
+        assertTrue(merged.findSegmentByRole(SegmentRole.CURRENT).wordTiming);
+        assertFalse(merged.findSegmentByRole(SegmentRole.NEXT).wordTiming);
 
         NodeList ps = doc.getElementsByTagNameNS(TTML_NS, "p");
         assertEquals(3, ps.getLength());
@@ -280,14 +282,79 @@ public class ContinuousLyricsPolicyTest {
         assertEquals(1, footerSpans.getLength());
         assertEquals("00:01.000", ((Element) footerSpans.item(0)).getAttribute("begin"));
 
-        // Line-timed <p> from Song B is wrapped in a single shifted timed <span>.
+        // Line-timed <p> from Song B is split into shifted word spans so word-mode rendering
+        // lays the line out in flex items instead of one clipped singleLine view.
         Element wrappedP = (Element) ps.item(2);
         NodeList wrappedSpans = wrappedP.getElementsByTagNameNS(TTML_NS, "span");
-        assertEquals(1, wrappedSpans.getLength());
-        Element wrappedSpan = (Element) wrappedSpans.item(0);
-        assertEquals("Plain line", wrappedSpan.getTextContent());
-        assertEquals("00:12.000", wrappedSpan.getAttribute("begin"));
-        assertEquals("00:15.000", wrappedSpan.getAttribute("end"));
+        assertEquals(2, wrappedSpans.getLength());
+        StringBuilder wrappedText = new StringBuilder();
+        for (int i = 0; i < wrappedSpans.getLength(); i++) {
+            wrappedText.append(((Element) wrappedSpans.item(i)).getTextContent());
+        }
+        assertEquals("Plain line", wrappedText.toString());
+        Element firstWrappedSpan = (Element) wrappedSpans.item(0);
+        Element lastWrappedSpan = (Element) wrappedSpans.item(1);
+        assertEquals("00:12.000", firstWrappedSpan.getAttribute("begin"));
+        assertEquals("00:13.800", lastWrappedSpan.getAttribute("begin"));
+        assertEquals("00:15.000", lastWrappedSpan.getAttribute("end"));
+    }
+
+    @Test
+    public void preservesPerSegmentTimingWhenLineSegmentPrecedesWordSegment() throws Exception {
+        String lineSong = "<tt xmlns=\"" + TTML_NS + "\" xmlns:itunes=\"" + APPLE_NS + "\" itunes:timing=\"Line\">"
+                + "<body><div><p begin=\"00:01.000\" end=\"00:04.000\" itunes:key=\"L1\">Line one</p>"
+                + "<p begin=\"00:05.000\" end=\"00:08.000\" itunes:key=\"L2\">Line two</p></div></body></tt>";
+        String wordSong = "<tt xmlns=\"" + TTML_NS + "\" xmlns:itunes=\"" + APPLE_NS + "\" itunes:timing=\"Word\">"
+                + "<body><div><p begin=\"00:01.000\" end=\"00:03.000\" itunes:key=\"L1\">"
+                + "<span begin=\"00:01.000\" end=\"00:02.000\">Word </span>"
+                + "<span begin=\"00:02.000\" end=\"00:03.000\">song</span>"
+                + "</p></div></body></tt>";
+
+        MergedLyrics merged = ContinuousLyricsPolicy.mergeTracks(Arrays.asList(
+                new TrackSegmentInput(1L, 1L, 0, 10_000L, lineSong, null, SegmentRole.CURRENT),
+                new TrackSegmentInput(2L, 2L, 1, 10_000L, wordSong, null, SegmentRole.NEXT)), 0L, 10_000L);
+        assertNotNull(merged);
+        assertTrue("Merged doc upgrades to Word when any segment is word-timed", merged.wordTiming);
+        assertFalse(merged.findSegmentByRole(SegmentRole.CURRENT).wordTiming);
+        assertTrue(merged.findSegmentByRole(SegmentRole.NEXT).wordTiming);
+
+        Document doc = parse(merged.ttml);
+        assertEquals("Word", doc.getDocumentElement().getAttributeNS(APPLE_NS, "timing"));
+
+        NodeList ps = doc.getElementsByTagNameNS(TTML_NS, "p");
+        assertEquals("2 line + 1 footer + 1 word = 4", 4, ps.getLength());
+        Element lineP = (Element) ps.item(0);
+        NodeList lineSpans = lineP.getElementsByTagNameNS(TTML_NS, "span");
+        assertEquals(2, lineSpans.getLength());
+        assertEquals("Line one", lineP.getTextContent());
+        assertEquals("00:01.000", ((Element) lineSpans.item(0)).getAttribute("begin"));
+        assertEquals("00:04.000", ((Element) lineSpans.item(1)).getAttribute("end"));
+
+        Element wordP = (Element) ps.item(3);
+        NodeList wordSpans = wordP.getElementsByTagNameNS(TTML_NS, "span");
+        assertEquals("Word-timed line must keep its two timed spans", 2, wordSpans.getLength());
+        assertEquals("00:11.000", ((Element) wordSpans.item(0)).getAttribute("begin"));
+        assertEquals("00:13.000", ((Element) wordSpans.item(1)).getAttribute("end"));
+    }
+
+    @Test
+    public void rootLineTimingIgnoresTimedBackgroundSpans() throws Exception {
+        String lineWithBackground = "<tt xmlns=\"" + TTML_NS + "\" xmlns:ttm=\"" + TTM_NS
+                + "\" xmlns:itunes=\"" + APPLE_NS + "\" itunes:timing=\"Line\">"
+                + "<body><div><p begin=\"00:01.000\" end=\"00:04.000\" itunes:key=\"L1\">"
+                + "Lead line <span ttm:role=\"x-bg\" begin=\"00:03.000\" end=\"00:04.000\">(echo)</span>"
+                + "</p></div></body></tt>";
+        String wordSong = "<tt xmlns=\"" + TTML_NS + "\" xmlns:itunes=\"" + APPLE_NS + "\" itunes:timing=\"Word\">"
+                + "<body><div><p begin=\"00:01.000\" end=\"00:03.000\" itunes:key=\"L1\">"
+                + "<span begin=\"00:01.000\" end=\"00:03.000\">Word</span>"
+                + "</p></div></body></tt>";
+
+        MergedLyrics merged = ContinuousLyricsPolicy.mergeTracks(Arrays.asList(
+                new TrackSegmentInput(1L, 1L, 0, 10_000L, lineWithBackground, null, SegmentRole.CURRENT),
+                new TrackSegmentInput(2L, 2L, 1, 10_000L, wordSong, null, SegmentRole.NEXT)), 0L, 10_000L);
+        assertNotNull(merged);
+        assertFalse(merged.findSegmentByRole(SegmentRole.CURRENT).wordTiming);
+        assertTrue(merged.findSegmentByRole(SegmentRole.NEXT).wordTiming);
     }
 
     @Test
