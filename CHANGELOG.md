@@ -1,3 +1,9 @@
+## [1.15.0-dev.21](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.20...v1.15.0-dev.21) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* preserve word and line lyric timing across track handoffs ([ccc5821](https://github.com/hakimifr/nich87-patches/commit/ccc5821cf43f5541064b5316f27b5f8c183e81f1))
+
 ## [1.15.0-dev.20](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.19...v1.15.0-dev.20) (2026-12-27)
 
 ### ✨ New Features

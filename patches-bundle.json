@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-27T20:34:00",
-  "description": "## [1.15.0-dev.20](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.19...v1.15.0-dev.20) (2026-12-27)\n\n### ✨ New Features\n\n* add continuous lyrics across tracks ([daec1db](https://github.com/hakimifr/nich87-patches/commit/daec1dbcf7ab3704a080797fc4b1b21af1fc91a4))",
-  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.20/patches-1.15.0-dev.20.mpp",
+  "created_at": "2026-12-27T21:30:54",
+  "description": "## [1.15.0-dev.21](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.20...v1.15.0-dev.21) (2026-12-27)\n\n### 🐛 Bug Fixes\n\n* preserve word and line lyric timing across track handoffs ([ccc5821](https://github.com/hakimifr/nich87-patches/commit/ccc5821cf43f5541064b5316f27b5f8c183e81f1))",
+  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.21/patches-1.15.0-dev.21.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.20"
+  "version": "1.15.0-dev.21"
 }
