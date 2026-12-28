@@ -1,3 +1,9 @@
+## [1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.22...v1.15.0-dev.23) (2026-12-28)
+
+### 🚀 Updated App Support
+
+* refresh Apple Music patch bundle ([c05500b](https://github.com/hakimifr/nich87-patches/commit/c05500b336b0f7fd2ea63d5f77641114d0a2ba38))
+
 ## [1.15.0-dev.22](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.21...v1.15.0-dev.22) (2026-12-28)
 
 ### 🐛 Bug Fixes

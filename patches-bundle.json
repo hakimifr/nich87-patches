@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-28T15:47:57",
-  "description": "## [1.15.0-dev.22](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.21...v1.15.0-dev.22) (2026-12-28)\n\n### 🐛 Bug Fixes\n\n* stabilize continuous lyrics track handoffs ([7491c0e](https://github.com/hakimifr/nich87-patches/commit/7491c0ed9ddebe896748ee36f1a62f3a2eb5d96d))",
-  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.22/patches-1.15.0-dev.22.mpp",
+  "created_at": "2026-12-28T16:06:55",
+  "description": "## [1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.22...v1.15.0-dev.23) (2026-12-28)\n\n### 🚀 Updated App Support\n\n* refresh Apple Music patch bundle ([c05500b](https://github.com/hakimifr/nich87-patches/commit/c05500b336b0f7fd2ea63d5f77641114d0a2ba38))",
+  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.23/patches-1.15.0-dev.23.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.22"
+  "version": "1.15.0-dev.23"
 }
