@@ -182,6 +182,11 @@ final class LyricsLineEditor {
         return new Sheet(trackKey, documentKey, original, baseline, ttml, wordTiming, hasOfficialReading, interludes);
     }
 
+    static String displayedTtml(Object song) {
+        Sheet sheet = PARSED.get(song);
+        return sheet == null ? null : sheet.displayed;
+    }
+
     static void remember(Object song, Sheet lyrics) {
         if (song != null && lyrics != null) {
             PARSED.put(song, lyrics);

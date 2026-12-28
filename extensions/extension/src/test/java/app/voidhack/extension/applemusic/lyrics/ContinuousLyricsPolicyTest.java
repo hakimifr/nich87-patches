@@ -477,6 +477,96 @@ public class ContinuousLyricsPolicyTest {
         assertEquals(0L, merged.findSegmentByRole(SegmentRole.CURRENT).startOffsetMs);
     }
 
+    @Test
+    public void mapsBothCrossfadeClocksToTheSameMoment() {
+        long c = ContinuousLyricsPolicy.computeNextTrackStartOffsetMs(100000, 20000, 16000);
+        assertEquals(118500, c + 2500);
+        assertEquals(118500, 100000 + 18500);
+        assertEquals(18500, c + 2500 - 100000);
+        assertEquals(5000, ContinuousLyricsPolicy.unshiftDeadline(121000, c));
+        assertEquals(-1, ContinuousLyricsPolicy.unshiftDeadline(-1, c));
+    }
+
+    @Test
+    public void resolvesRepeatedTracksByQueueOccurrence() {
+        String ttml = lineTtml("en", "Writer", "<div><p begin=\"1\" end=\"2\">Line</p></div>");
+        TrackSegmentInput prev = new TrackSegmentInput(19, 1, 0, 10000, ttml, null, SegmentRole.PREV);
+        TrackSegmentInput cur = new TrackSegmentInput(20, 2, 1, 10000, ttml, null, SegmentRole.CURRENT);
+        TrackSegmentInput next = new TrackSegmentInput(19, 3, 2, 10000, ttml, null, SegmentRole.NEXT);
+        MergedLyrics window = ContinuousLyricsPolicy.mergeTracks(
+                ContinuousLyricsPolicy.capRollingWindow(prev, cur, next), 10000, 8000);
+        assertEquals(0, window.findOccurrence(19, 1));
+        assertEquals(2, window.findOccurrence(19, 3));
+        assertEquals(-1, window.findOccurrence(19, 0));
+        assertEquals(-1, window.findOccurrence(19, 4));
+        assertEquals(18500, window.segments.get(2).startOffsetMs + 500);
+    }
+
+    @Test
+    public void keepsStableMiddleRowsWhenTrimmingAndAppending() {
+        ContinuousLyricsPolicy.RowOverlap overlap = ContinuousLyricsPolicy.sharedRows(
+                Arrays.asList(101L, 102L, 201L, 202L, -2L, 301L, 302L),
+                Arrays.asList(201L, 202L, -2L, 301L, 302L, 401L, 402L));
+        assertEquals(2, overlap.oldStart);
+        assertEquals(0, overlap.newStart);
+        assertEquals(5, overlap.count);
+    }
+
+    @Test
+    public void doesNotTreatEqualSizedWindowsAsIdentical() {
+        ContinuousLyricsPolicy.RowOverlap overlap = ContinuousLyricsPolicy.sharedRows(
+                Arrays.asList(101L, 102L, 201L, 202L),
+                Arrays.asList(101L, 102L, 301L, 302L));
+        assertEquals(0, overlap.oldStart);
+        assertEquals(0, overlap.newStart);
+        assertEquals(2, overlap.count);
+    }
+
+    @Test
+    public void computesSingerSidesFromTrackStartAndSkipsNeutralRows() {
+        var a = new ContinuousLyricsPolicy.SingerLine("a", "Person", false);
+        var b = new ContinuousLyricsPolicy.SingerLine("b", "Person", false);
+        var rtl = new ContinuousLyricsPolicy.SingerLine("b", "Person", true);
+        var neutral = new ContinuousLyricsPolicy.SingerLine("", "", false);
+        var other = new ContinuousLyricsPolicy.SingerLine("x", "Other", false);
+        org.junit.Assert.assertArrayEquals(new int[]{5, 6, 1, 6},
+                ContinuousLyricsPolicy.standaloneAlignment(Arrays.asList(a, b, neutral, b)));
+        org.junit.Assert.assertArrayEquals(new int[]{5, 5},
+                ContinuousLyricsPolicy.standaloneAlignment(Arrays.asList(a, rtl)));
+        org.junit.Assert.assertArrayEquals(new int[]{1, 5, 6},
+                ContinuousLyricsPolicy.standaloneAlignment(Arrays.asList(neutral, a, b)));
+        org.junit.Assert.assertArrayEquals(new int[]{6},
+                ContinuousLyricsPolicy.standaloneAlignment(Collections.singletonList(other)));
+    }
+    @Test
+    public void changesRenderersOnLyricEventsRatherThanMetadata() {
+        String ttml = lineTtml("en", "Writer", "<div><p begin=\"1\" end=\"3\">Test</p></div>");
+        TrackSegmentInput previous = new TrackSegmentInput(1, 1, 0, 5000, ttml, null, SegmentRole.PREV);
+        TrackSegmentInput current = new TrackSegmentInput(2, 2, 1, 5000, ttml, null, SegmentRole.CURRENT);
+        MergedLyrics layout = ContinuousLyricsPolicy.mergeTracks(Arrays.asList(previous, current), 4000, 0);
+        var outgoing = Collections.singleton(0);
+        assertFalse(ContinuousLyricsPolicy.rendererReady(layout, 1, true, outgoing, Collections.emptyList()));
+        assertFalse(ContinuousLyricsPolicy.rendererReady(layout, 1, true, outgoing, Arrays.asList(0, 1)));
+        assertTrue(ContinuousLyricsPolicy.rendererReady(layout, 1, true, outgoing, Arrays.asList(0, 2)));
+        assertFalse(ContinuousLyricsPolicy.rendererReady(layout, 1, false, outgoing, Arrays.asList(0, 1)));
+        assertTrue(ContinuousLyricsPolicy.rendererReady(layout, 1, false, outgoing, Arrays.asList(0, 2)));
+        assertTrue(ContinuousLyricsPolicy.rendererReady(layout, 1, false, outgoing, Collections.singletonList(2)));
+    }
+
+    @Test
+    public void onlyRealWordTimingGeneratesKaraokeHighlights() {
+        String line = lineTtml("en", "Writer", "<div><p begin=\"1\" end=\"3\">Line text</p></div>");
+        String word = line.replace("timing=\"Line\"", "timing=\"Word\"")
+                .replace("Line text", "<span begin=\"1\" end=\"3\">Word</span>");
+        MergedLyrics merged = ContinuousLyricsPolicy.mergeTracks(Arrays.asList(
+                new TrackSegmentInput(1, 1, 0, 5000, word, null, SegmentRole.CURRENT),
+                new TrackSegmentInput(2, 2, 1, 5000, line, null, SegmentRole.NEXT)), 0, 4000);
+        assertNotNull(merged);
+        assertFalse(ContinuousLyricsPolicy.isSyntheticWordLine(merged, 0));
+        assertTrue(ContinuousLyricsPolicy.isSyntheticWordLine(merged, 1));
+        assertTrue(ContinuousLyricsPolicy.isSyntheticWordLine(merged, 2));
+    }
+
     private static String lineTtml(String lang, String writersCsv, String bodyInner) {
         StringBuilder sw = new StringBuilder();
         if (writersCsv != null && !writersCsv.isEmpty()) {

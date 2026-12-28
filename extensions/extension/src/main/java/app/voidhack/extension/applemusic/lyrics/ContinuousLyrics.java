@@ -26,15 +26,12 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedSet;
-import java.util.TreeSet;
 import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -112,9 +109,19 @@ public final class ContinuousLyrics {
         }
     }
 
-    private static final Set<Long> IN_FLIGHT_PREFETCH = Collections.synchronizedSet(new HashSet<>());
+
+    private static final Map<List<String>, List<java.util.function.Consumer<String>>> PREFETCH_WAITERS =
+            new LinkedHashMap<>();
+    private static final Map<List<String>, String> PREFETCH_CACHE = new LinkedHashMap<>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<List<String>, String> eldest) {
+            return size() > MAX_TTML_CACHE_ENTRIES;
+        }
+    };
 
     private static final Map<Object, ActiveMerged> MERGED_BY_SONG_PTR =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, java.lang.ref.WeakReference<Object>> FRAGMENTS_BY_VIEW_MODEL =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Object, FragmentSession> SESSIONS =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -172,8 +179,11 @@ public final class ContinuousLyrics {
     // Data holders
     // -------------------------------------------------------------------------
 
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_OCCURRENCE = new java.util.concurrent.atomic.AtomicLong();
+
     private static final class TrackInfo {
         final long adamId;
+        long occurrence = NEXT_OCCURRENCE.incrementAndGet();
         final long queueId;
         final int timelineIndex;
         final long durationMs;
@@ -205,9 +215,11 @@ public final class ContinuousLyrics {
         }
 
         TrackInfo withTtml(String newTtml) {
-            return new TrackInfo(
+            TrackInfo copy = new TrackInfo(
                     adamId, queueId, timelineIndex, durationMs, newTtml,
                     lyricsId, script, hasLyrics, offlinePath);
+            copy.occurrence = occurrence;
+            return copy;
         }
     }
 
@@ -217,27 +229,34 @@ public final class ContinuousLyrics {
         volatile long activeClockOffsetMs;
         volatile int activeSegmentIndex;
         final long currentToNextOffsetMs;
+        final List<TrackInfo> tracks;
+        SparseArray<AlignmentProfile> alignment;
 
         ActiveMerged(
                 ContinuousLyricsPolicy.MergedLyrics layout,
                 long activeAdamId,
                 long activeClockOffsetMs,
                 int activeSegmentIndex,
-                long currentToNextOffsetMs) {
+                long currentToNextOffsetMs, List<TrackInfo> tracks) {
             this.layout = layout;
             this.activeAdamId = activeAdamId;
             this.activeClockOffsetMs = activeClockOffsetMs;
             this.activeSegmentIndex = activeSegmentIndex;
             this.currentToNextOffsetMs = currentToNextOffsetMs;
+            this.tracks = tracks;
         }
     }
 
     private static final class FragmentSession {
-        Object currentSongPtr;
         TrackInfo prevTrack;
         TrackInfo curTrack;
         TrackInfo nextTrack;
-        long pendingNextAdamId = -1L;
+        TrackInfo pendingNext;
+        int mergeGeneration;
+        Runnable pendingLayout;
+        Set<Integer> holdRendererFor;
+        Runnable pendingRenderer;
+        boolean awaitingWordLine;
         int prefetchToken;
     }
 
@@ -258,13 +277,14 @@ public final class ContinuousLyrics {
         if (MERGED_BY_SONG_PTR.containsKey(songInfoPtr)) return;
 
         try {
+            if (getFragmentSongInfoPtr(fragment) != songInfoPtr) return;
             long timing = LrclibReflection.getSongInfoTiming(songInfoPtr);
             if (timing != 1L && timing != 2L) return; // Only line-synced or word-synced lyrics
 
             long adamId = LrclibReflection.getSongInfoAdamId(songInfoPtr);
             if (adamId <= 0L) return;
 
-            String origTtml = OfficialLyricsPronunciation.getOriginalTtml(songInfoPtr);
+            String origTtml = displayedTtml(songInfoPtr);
             if (origTtml != null && !origTtml.trim().isEmpty()) {
                 TTML_CACHE.put(adamId, origTtml);
             } else {
@@ -301,7 +321,7 @@ public final class ContinuousLyrics {
                     lyricsId, script, true, null);
 
             FragmentSession session = getOrCreateSession(fragment);
-            boolean sameCurrent = session.curTrack != null && session.curTrack.adamId == adamId;
+            boolean sameCurrent = sameOccurrence(session.curTrack, curInfo);
             if (sameCurrent) {
                 // A native u2() re-render replaced the merged adapter with the unmerged SongInfoPtr.
                 // Preserve prev/next and in-flight prefetch state, then immediately reattach our layout.
@@ -315,7 +335,7 @@ public final class ContinuousLyrics {
                         script != null ? script : session.curTrack.script,
                         true,
                         session.curTrack.offlinePath);
-                session.currentSongPtr = songInfoPtr;
+                curInfo.occurrence = session.curTrack.occurrence;
                 session.curTrack = curInfo;
                 if (session.prevTrack != null || session.nextTrack != null) {
                     rebuildAndAttachMerged(fragment, session, session.prefetchToken);
@@ -350,11 +370,10 @@ public final class ContinuousLyrics {
                 prevCandidate = sessionPrev;
             }
 
-            session.currentSongPtr = songInfoPtr;
             session.prevTrack = prevCandidate;
             session.curTrack = curInfo;
             session.nextTrack = null;
-            session.pendingNextAdamId = -1L;
+            session.pendingNext = null;
             int token = ++session.prefetchToken;
 
             // Immediately attach [prev?, current] so stale/unmerged native content never lingers.
@@ -371,46 +390,38 @@ public final class ContinuousLyrics {
             FragmentSession session = SESSIONS.get(fragment);
             if (session == null || session.curTrack == null || session.curTrack.ttml == null) return;
 
-            long playingId = readFragmentPlaybackItemId(fragment);
-            if (playingId > 0L && playingId != session.curTrack.adamId
-                    && (session.nextTrack == null || playingId != session.nextTrack.adamId)
-                    && (session.prevTrack == null || playingId != session.prevTrack.adamId)) {
-                invalidateSession(fragment);
-                clearStaleLyricsAdapter(fragment);
+            Object browser = LrclibReflection.getMediaBrowser(fragment);
+            int currentIndex = asInt(callNoArgs(browser, "Q"), -1);
+            TrackInfo timelineCurrent = readTimelineTrack(timeline, currentIndex);
+            if (timelineCurrent == null) return;
+
+            long fragmentAdamId = readFragmentPlaybackItemId(fragment);
+            long fragmentQueueId = asLong(callNoArgs(getFragmentPlaybackItem(fragment), "getQueueId"), 0L);
+            if (timelineCurrent.adamId != fragmentAdamId || (timelineCurrent.queueId != 0L
+                    && fragmentQueueId != 0L && timelineCurrent.queueId != fragmentQueueId)) return;
+            Object songPtr = getFragmentSongInfoPtr(fragment);
+            ActiveMerged active = MERGED_BY_SONG_PTR.get(songPtr);
+            if (active == null) {
+                if (session.curTrack.adamId != fragmentAdamId) return;
+            } else {
+                int index = active.layout.findOccurrence(fragmentAdamId, fragmentQueueId);
+                if (index < 0) return; // The native track-change callback owns unrelated resets.
+                promote(fragment, session, songPtr, active, index, fragmentQueueId);
+            }
+
+            int count = asInt(callNoArgs(timeline, "o"), 0);
+            int repeat = asInt(callNoArgs(browser, "getRepeatMode"), 0);
+            TrackInfo next = readTimelineTrack(timeline, computeNextIndex(currentIndex, count, repeat));
+            if (!sameOccurrence(next, session.pendingNext)) session.pendingNext = null;
+            if (next == null || !next.hasLyrics || sameOccurrence(next, session.curTrack)) {
+                if (session.nextTrack != null) {
+                    session.nextTrack = null;
+                    rebuildAndAttachMerged(fragment, session, session.prefetchToken);
+                }
                 return;
             }
-
-            Object mediaBrowser = LrclibReflection.getMediaBrowser(fragment);
-            if (mediaBrowser == null) return;
-            int curIdx = asInt(callNoArgs(mediaBrowser, "Q"), -1);
-            int windowCount = asInt(callNoArgs(timeline, "o"), 0);
-            int repeatMode = asInt(callNoArgs(mediaBrowser, "getRepeatMode"), 0);
-            int nextIdx = computeNextIndex(curIdx, windowCount, repeatMode);
-            TrackInfo nextMeta = nextIdx >= 0 ? readTimelineTrack(timeline, nextIdx) : null;
-            if (nextMeta != null && nextMeta.adamId == session.curTrack.adamId) {
-                nextMeta = null;
-            }
-
-            TrackInfo prevNext = session.nextTrack;
-            boolean same = prevNext != null && nextMeta != null
-                    && prevNext.adamId == nextMeta.adamId
-                    && prevNext.durationMs == nextMeta.durationMs
-                    && prevNext.hasLyrics == nextMeta.hasLyrics
-                    && java.util.Objects.equals(prevNext.offlinePath, nextMeta.offlinePath)
-                    && prevNext.ttml != null;
-            if (same) return;
-
-            boolean hadNext = session.nextTrack != null;
-            session.nextTrack = null;
-            session.pendingNextAdamId = -1L;
-            int token = ++session.prefetchToken;
-            if (hadNext) {
-                rebuildAndAttachMerged(fragment, session, token);
-            }
-            if (nextMeta != null) {
-                scheduleNextTrackForSession(
-                        fragment, session, mediaBrowser, timeline, curIdx, windowCount, repeatMode, token);
-            }
+            scheduleNextTrackForSession(fragment, session, browser, timeline,
+                    currentIndex, count, repeat, session.prefetchToken);
         } catch (Throwable t) {
             Log.w(TAG, "onTimelineChanged failed", t);
         }
@@ -456,133 +467,181 @@ public final class ContinuousLyrics {
     public static boolean onTrackChangedInFragment(Object fragment) {
         if (!isEnabled() || fragment == null) return false;
         try {
-            ensureFragmentReflection(fragment);
-            Object playbackItem = getFragmentPlaybackItem(fragment);
-            if (playbackItem == null) return false;
-
-            long newAdamId = parseLongSafe(asString(callNoArgs(playbackItem, "getId")), -1L);
-            if (newAdamId <= 0L) return false;
-            long newQueueId = asLong(callNoArgs(playbackItem, "getQueueId"), 0L);
-
+            Object item = getFragmentPlaybackItem(fragment);
+            long adamId = readFragmentPlaybackItemId(fragment);
+            long queueId = asLong(callNoArgs(item, "getQueueId"), 0L);
             Object songPtr = getFragmentSongInfoPtr(fragment);
-            ActiveMerged active = songPtr != null ? MERGED_BY_SONG_PTR.get(songPtr) : null;
-            ContinuousLyricsPolicy.TrackSegmentSpan seg =
-                    active != null ? active.layout.findSegmentByAdamId(newAdamId) : null;
-            if (songPtr == null || active == null) return false;
-            if (seg == null) {
+            ActiveMerged active = MERGED_BY_SONG_PTR.get(songPtr);
+            FragmentSession session = SESSIONS.get(fragment);
+            if (active == null || session == null) return false;
+            int index = active.layout.findOccurrence(adamId, queueId);
+            if (index < 0) {
                 invalidateSession(fragment);
                 return false;
             }
-            if (active.activeAdamId == newAdamId) {
-                active.activeClockOffsetMs = seg.startOffsetMs;
-                active.activeSegmentIndex = active.layout.segments.indexOf(seg);
-                triggerProcessEvents(fragment);
-                return true;
-            }
-
-            active.activeAdamId = newAdamId;
-            active.activeClockOffsetMs = seg.startOffsetMs;
-            active.activeSegmentIndex = active.layout.segments.indexOf(seg);
-
-            Object nativeSong = callNoArgs(songPtr, "get");
-            if (nativeSong != null) {
-                callOneArg(nativeSong, "setAdamId", long.class, newAdamId);
-                if (newQueueId != 0L) {
-                    callOneArg(nativeSong, "setQueueId", long.class, newQueueId);
-                }
-            }
-
-            Object mediaBrowser = LrclibReflection.getMediaBrowser(fragment);
-            long mbDurMs = readMediaBrowserDurationMs(mediaBrowser);
-            long playerDurMs = readPlayerDurationMs(mediaBrowser, mbDurMs);
-            long freshDurationMs = playerDurMs > 0L ? playerDurMs : mbDurMs;
-            if (freshDurationMs <= 0L) freshDurationMs = readPlaybackItemDurationMs(fragment);
-
-            // Advance rolling session window, rebuild immediately, then prefetch next.
-            FragmentSession session = getOrCreateSession(fragment);
-            TrackInfo oldCur = session.curTrack;
-            boolean fromNext = session.nextTrack != null && session.nextTrack.adamId == newAdamId;
-            boolean fromPrev = !fromNext && session.prevTrack != null && session.prevTrack.adamId == newAdamId;
-            TrackInfo newCur = null;
-            if (fromNext) {
-                newCur = session.nextTrack;
-            } else if (fromPrev) {
-                newCur = session.prevTrack;
-            } else {
-                String cachedTtml = TTML_CACHE.get(newAdamId);
-                if (cachedTtml != null) {
-                    newCur = new TrackInfo(
-                            newAdamId, newQueueId, seg.timelineIndex, seg.durationMs,
-                            cachedTtml, "", oldCur != null ? oldCur.script : null, true, null);
-                }
-            }
-            if (newCur == null) {
-                String cachedTtml = TTML_CACHE.get(newAdamId);
-                if (cachedTtml != null) {
-                    newCur = new TrackInfo(
-                            newAdamId, newQueueId, seg.timelineIndex,
-                            freshDurationMs > 0L ? freshDurationMs : seg.durationMs,
-                            cachedTtml, oldCur != null ? oldCur.lyricsId : "",
-                            oldCur != null ? oldCur.script : null, true, null);
-                }
-            } else if (freshDurationMs > 0L || newQueueId != 0L) {
-                newCur = new TrackInfo(
-                        newCur.adamId,
-                        newQueueId != 0L ? newQueueId : newCur.queueId,
-                        newCur.timelineIndex,
-                        freshDurationMs > 0L ? freshDurationMs : newCur.durationMs,
-                        newCur.ttml,
-                        newCur.lyricsId,
-                        newCur.script,
-                        newCur.hasLyrics,
-                        newCur.offlinePath);
-            }
-            if (newCur != null) {
-                if (fromPrev) {
-                    // Jumped back to previous track: the track we left becomes the next track.
-                    session.prevTrack = null;
-                    session.curTrack = newCur;
-                    session.nextTrack = (oldCur != null && oldCur.adamId != newAdamId
-                            && oldCur.ttml != null) ? oldCur : null;
-                } else {
-                    session.prevTrack = (oldCur != null && oldCur.adamId != newAdamId) ? oldCur : null;
-                    session.curTrack = newCur;
-                    session.nextTrack = null;
-                }
-                session.pendingNextAdamId = -1L;
-                int token = ++session.prefetchToken;
-                // Rebuild synchronously so the previous track trims immediately instead of waiting
-                // for the new next-track TTML prefetch to complete.
-                rebuildAndAttachMerged(fragment, session, token);
-                triggerProcessEvents(fragment);
-                if (mediaBrowser != null) {
-                    Object timeline = callNoArgs(mediaBrowser, "getCurrentTimeline");
-                    int curIdx = asInt(callNoArgs(mediaBrowser, "Q"), -1);
-                    int windowCount = timeline != null ? asInt(callNoArgs(timeline, "o"), 0) : 0;
-                    int repeatMode = asInt(callNoArgs(mediaBrowser, "getRepeatMode"), 0);
-                    scheduleNextTrackForSession(fragment, session, mediaBrowser, timeline, curIdx, windowCount, repeatMode, token);
-                }
-            } else {
-                triggerProcessEvents(fragment);
-            }
+            promote(fragment, session, songPtr, active, index, queueId);
+            Object browser = LrclibReflection.getMediaBrowser(fragment);
+            Object timeline = callNoArgs(browser, "getCurrentTimeline");
+            if (timeline != null) onTimelineChanged(fragment, timeline);
             return true;
-        } catch (Throwable t) {
-            Log.w(TAG, "onTrackChangedInFragment failed", t);
+        } catch (Exception e) {
+            Log.w(TAG, "Track handoff failed", e);
             return false;
         }
     }
 
+    private static void promote(Object fragment, FragmentSession session, Object songPtr,
+            ActiveMerged active, int index, long queueId) throws Exception {
+        if (active.activeSegmentIndex == index) return;
+
+        TrackInfo track = active.tracks.get(index);
+        ContinuousLyricsPolicy.TrackSegmentSpan segment = active.layout.segments.get(index);
+        Object nativeSong = callNoArgs(songPtr, "get");
+        callOneArg(nativeSong, "setAdamId", long.class, track.adamId);
+        callOneArg(nativeSong, "setQueueId", long.class, queueId != 0L ? queueId : track.queueId);
+        active.activeAdamId = track.adamId;
+        active.activeClockOffsetMs = segment.startOffsetMs;
+        active.activeSegmentIndex = index;
+        session.prevTrack = index > 0 ? active.tracks.get(index - 1) : null;
+        session.curTrack = track;
+        session.nextTrack = index + 1 < active.tracks.size() ? active.tracks.get(index + 1) : null;
+        session.pendingNext = null;
+        session.prefetchToken++;
+        session.mergeGeneration++;
+        session.pendingLayout = null;
+        session.holdRendererFor = null;
+        session.pendingRenderer = null;
+
+        Object adapter = getFragmentAdapter(fragment);
+        Object desired = selectAdapterForSegment(fragment, active, adapter);
+        ViewGroup recycler = getFragmentRecyclerView(fragment);
+        if (recycler != null && adapter != null && desired != adapter) {
+            boolean toWord = isWordAdapterClass(desired.getClass());
+            Set<Integer> lit = activeLineIds(adapter, false);
+            Set<Integer> genuineWords = new LinkedHashSet<>(lit);
+            genuineWords.removeIf(line -> ContinuousLyricsPolicy.isSyntheticWordLine(active.layout, line));
+            if (toWord || !ContinuousLyricsPolicy.rendererReady(active.layout, index, false, genuineWords, lit)) {
+                session.holdRendererFor = genuineWords;
+                session.awaitingWordLine = toWord;
+                session.pendingRenderer = () -> {
+                    try {
+                        if (getFragmentSongInfoPtr(fragment) == songPtr
+                                && getFragmentAdapter(fragment) == adapter) {
+                            switchAdapterForMerged(fragment, recycler, adapter, desired, songPtr, active, false);
+                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "Could not switch lyric timing mode", e);
+                    }
+                };
+                triggerProcessEvents(fragment);
+                return;
+            }
+            switchAdapterForMerged(fragment, recycler, adapter, desired, songPtr, active, true);
+        } else {
+            triggerProcessEvents(fragment);
+        }
+    }
+
+    public static void onDestroyView(Object fragment) {
+        if (!isEnabled()) return;
+        invalidateSession(fragment);
+        SESSIONS.remove(fragment);
+    }
+
+    public static boolean isSyntheticWordHighlight(Object viewModel, int lineId) {
+        if (!isEnabled()) return false;
+        java.lang.ref.WeakReference<Object> owner = FRAGMENTS_BY_VIEW_MODEL.get(viewModel);
+        Object fragment = owner == null ? null : owner.get();
+        if (fragment == null) return false;
+        ActiveMerged active = MERGED_BY_SONG_PTR.get(getFragmentSongInfoPtr(fragment));
+        return active != null && ContinuousLyricsPolicy.isSyntheticWordLine(active.layout, lineId);
+    }
+
+    public static boolean keepAttachedLyrics(Object fragment, Object incoming) {
+        if (!isEnabled() || incoming == null) return false;
+        FragmentSession session = SESSIONS.get(fragment);
+        if (session == null || session.curTrack == null) return false;
+        Object songPtr = getFragmentSongInfoPtr(fragment);
+        if (MERGED_BY_SONG_PTR.get(songPtr) == null) return false;
+        ViewGroup recycler = getFragmentRecyclerView(fragment);
+        Object adapter = getFragmentAdapter(fragment);
+        if (recycler == null || adapter == null || callNoArgs(recycler, "getAdapter") != adapter) return false;
+        TrackInfo current = session.curTrack;
+        long adamId = LrclibReflection.getSongInfoAdamId(incoming);
+        long queueId = getSongInfoQueueId(incoming);
+        String revision = displayedTtml(incoming);
+        String lyricsId = LrclibReflection.getSongInfoLyricsId(incoming);
+        return adamId == current.adamId && adamId == readFragmentPlaybackItemId(fragment)
+                && (queueId == 0L || current.queueId == 0L || queueId == current.queueId)
+                && revision != null && revision.equals(current.ttml)
+                && java.util.Objects.equals(getSongInfoScript(incoming), current.script)
+                && (current.lyricsId.isEmpty() || current.lyricsId.equals(lyricsId));
+    }
+
+    private static String displayedTtml(Object ptr) {
+        String displayed = LyricsLineEditor.displayedTtml(ptr);
+        return displayed != null ? displayed : OfficialLyricsPronunciation.getOriginalTtml(ptr);
+    }
+    private static final class LineDispatch {
+        final java.lang.ref.WeakReference<Object> fragment;
+        final Object songPtr;
+
+        LineDispatch(Object fragment, Object songPtr) {
+            this.fragment = new java.lang.ref.WeakReference<>(fragment);
+            this.songPtr = songPtr;
+        }
+    }
+
+    private static final Map<Object, LineDispatch> LINE_DISPATCHES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    public static void rememberLineDispatch(Object dispatch, Object listener) {
+        Object fragment = getField(listener, "this$0");
+        if (fragment == null) {
+            try {
+                Class<?> fragmentClass = Class.forName(
+                        "com.apple.android.music.player.fragment.PlayerLyricsViewFragment");
+                Field owner = findFieldByType(listener.getClass(), fragmentClass);
+                if (owner != null) fragment = owner.get(listener);
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        if (fragment == null) return;
+        Object ptr = getFragmentSongInfoPtr(fragment);
+        if (MERGED_BY_SONG_PTR.get(ptr) != null) LINE_DISPATCHES.put(dispatch, new LineDispatch(fragment, ptr));
+    }
+
+    public static boolean isCurrentLineDispatch(Object dispatch) {
+        LineDispatch source = LINE_DISPATCHES.get(dispatch);
+        if (source == null) return true;
+        Object fragment = source.fragment.get();
+        FragmentSession session = fragment == null ? null : SESSIONS.get(fragment);
+        if (session == null || source.songPtr != getFragmentSongInfoPtr(fragment)) return false;
+
+        ActiveMerged active = MERGED_BY_SONG_PTR.get(source.songPtr);
+        if (session.pendingRenderer != null && active != null
+                && getField(dispatch, "a") instanceof List<?> lines
+                && ContinuousLyricsPolicy.rendererReady(active.layout, active.activeSegmentIndex,
+                        session.awaitingWordLine, session.holdRendererFor, lines)) {
+            Runnable switchRenderer = session.pendingRenderer;
+            session.pendingRenderer = null;
+            session.holdRendererFor = null;
+            switchRenderer.run();
+            if (session.pendingLayout != null) {
+                int generation = session.mergeGeneration;
+                MAIN.post(() -> publishWhenSafe(fragment, session, generation));
+            }
+        }
+        return true;
+    }
     public static long getClockOffsetMs(Object songInfoPtr) {
         if (!isEnabled() || songInfoPtr == null) return 0L;
         ActiveMerged active = MERGED_BY_SONG_PTR.get(songInfoPtr);
         return active != null ? active.activeClockOffsetMs : 0L;
     }
 
-    public static long unshiftDeadlineMs(Object songInfoPtr, long deadlineMs) {
-        if (!isEnabled() || deadlineMs <= 0L || songInfoPtr == null) return deadlineMs;
-        long offset = getClockOffsetMs(songInfoPtr);
-        if (offset <= 0L) return deadlineMs;
-        return Math.max(0L, deadlineMs - offset);
+    public static long unshiftDeadlineMs(long deadlineMs, long offsetMs) {
+        return ContinuousLyricsPolicy.unshiftDeadline(deadlineMs, offsetMs);
     }
 
     public static long shiftPlaybackPosition(Object adapterOrFragment, long posMs) {
@@ -607,33 +666,16 @@ public final class ContinuousLyrics {
         ActiveMerged active = MERGED_BY_SONG_PTR.get(songInfoPtr);
         if (active == null) return Long.MIN_VALUE;
 
-        List<ContinuousLyricsPolicy.TrackSegmentSpan> segs = active.layout.segments;
+        var layout = active.layout;
+        var seg = layout.findSegmentForLine(lineIndex);
         if (viewType == 1) {
-            if (lineIndex >= 0 && active.layout.isInterSongFooterLine(lineIndex)) {
-                ContinuousLyricsPolicy.TrackSegmentSpan seg = active.layout.findSegmentForLine(lineIndex);
-                int segIdx = seg != null ? segs.indexOf(seg) : 0;
-                long id = seg != null ? seg.adamId : 0L;
-                return 0x4000000000000000L
-                        | ((id & 0x3FFFFFFFFL) << 20)
-                        | ((segIdx & 0xFL) << 16)
-                        | (lineIndex & 0xFFFFL);
-            }
-            int segIdx = Math.max(0, segs.size() - 1);
-            long id = segs.isEmpty() ? 0L : segs.get(segIdx).adamId;
-            return 0x6000000000000000L
-                    | ((id & 0x3FFFFFFFFL) << 20)
-                    | ((segIdx & 0xFL) << 16);
+            int index = layout.isInterSongFooterLine(lineIndex)
+                    ? layout.segments.indexOf(seg) : active.tracks.size() - 1;
+            return (active.tracks.get(index).occurrence << 32) | 0xffffffffL;
         }
-
-        if ((viewType == 3 || viewType == 0) && lineIndex >= 0) {
-            ContinuousLyricsPolicy.TrackSegmentSpan seg = active.layout.findSegmentForLine(lineIndex);
-            if (seg != null) {
-                int segIdx = Math.max(0, segs.indexOf(seg));
-                long localLine = Math.max(0, lineIndex - seg.firstLineIndex);
-                return ((seg.adamId & 0x3FFFFFFFFL) << 27)
-                        | ((segIdx & 0x7L) << 24)
-                        | (localLine & 0xFFFFFFL);
-            }
+        if ((viewType == 3 || viewType == 0) && seg != null) {
+            return (active.tracks.get(layout.segments.indexOf(seg)).occurrence << 32)
+                    | (lineIndex - seg.firstLineIndex);
         }
         return Long.MIN_VALUE;
     }
@@ -709,7 +751,8 @@ public final class ContinuousLyrics {
             if (seg == null) return false;
 
             long origMs = active.layout.toOriginalTimeMs(lineIndex, lineBeginMs);
-            if (seg.adamId == active.activeAdamId) {
+            int relativeIndex = active.layout.segments.indexOf(seg) - active.activeSegmentIndex;
+            if (relativeIndex == 0) {
                 if (active.activeClockOffsetMs == 0L) {
                     return false; // Stock hyf.G0(lineBeginMs, true) runs untouched
                 }
@@ -722,13 +765,8 @@ public final class ContinuousLyrics {
             boolean playWhenReady = mediaBrowser != null
                     ? asBoolean(callNoArgs(mediaBrowser, "getPlayWhenReady"), true)
                     : true;
-            final Object fragment = findFragmentForAdapter(adapter, songPtr);
-
-            // MediaPlaybackManager leaves MediaBrowser.seekTo(index, pos) as a no-op and its session
-            // timeline drops previous items; use the local MediaPlayerController's full queue instead.
-            if (controllerCrossTrackSeek(seg, origMs, playWhenReady)) {
-                applyProactiveTrackSwitch(fragment, seg);
-            }
+            // Wait for the confirmed playback change before moving the lyrics clock.
+            controllerCrossTrackSeek(seg, relativeIndex, origMs, playWhenReady);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "onLineClicked failed", t);
@@ -754,74 +792,53 @@ public final class ContinuousLyrics {
         if (nextIdx < 0) return;
 
         TrackInfo nextMeta = readTimelineTrack(timeline, nextIdx);
-        if (nextMeta == null || nextMeta.adamId <= 0L) {
-            session.pendingNextAdamId = -1L;
-            return;
-        }
-        if (session.curTrack != null && nextMeta.adamId == session.curTrack.adamId) {
-            session.pendingNextAdamId = -1L;
-            return;
-        }
-        if (!nextMeta.hasLyrics) {
-            session.pendingNextAdamId = -1L;
-            return;
-        }
-        if (session.nextTrack != null && session.nextTrack.adamId == nextMeta.adamId
-                && session.nextTrack.ttml != null && session.nextTrack.durationMs == nextMeta.durationMs) {
-            session.pendingNextAdamId = -1L;
-            return;
-        }
+        if (nextMeta == null || nextMeta.adamId <= 0L || !nextMeta.hasLyrics
+                || sameOccurrence(nextMeta, session.curTrack)) return;
+        if (sameOccurrence(session.nextTrack, nextMeta)
+                || sameOccurrence(session.pendingNext, nextMeta)) return;
 
-        String cached = TTML_CACHE.get(nextMeta.adamId);
-        if (cached != null) {
-            session.pendingNextAdamId = -1L;
-            session.nextTrack = nextMeta.withTtml(cached);
-            rebuildAndAttachMerged(fragment, session, token);
-            return;
-        }
-
-        session.pendingNextAdamId = nextMeta.adamId;
-        if (!IN_FLIGHT_PREFETCH.add(nextMeta.adamId)) {
-            return;
-        }
-
+        session.pendingNext = nextMeta;
         String[] langs = buildSystemLyricsLanguages(fragment);
         String[] scripts = buildSystemLyricsScripts();
+        List<String> key = java.util.Arrays.asList(Long.toString(nextMeta.adamId), nextMeta.offlinePath,
+                java.util.Arrays.toString(langs), java.util.Arrays.toString(scripts));
+        String cached = PREFETCH_CACHE.get(key);
+        if (cached != null) {
+            acceptPrefetch(fragment, session, nextMeta, cached);
+            return;
+        }
+
+        List<java.util.function.Consumer<String>> waiters = PREFETCH_WAITERS.get(key);
+        boolean startFetch = waiters == null;
+        if (startFetch) {
+            waiters = new ArrayList<>();
+            PREFETCH_WAITERS.put(key, waiters);
+        }
+        waiters.add(ttml -> acceptPrefetch(fragment, session, nextMeta, ttml));
+        if (!startFetch) return;
         PREFETCH_EXECUTOR.execute(() -> {
-            try {
-                String fetched = fetchTrackTtml(nextMeta, langs, scripts);
-                if (fetched != null && !fetched.trim().isEmpty()) {
-                    TTML_CACHE.put(nextMeta.adamId, fetched);
-                    MAIN.post(() -> {
-                        FragmentSession curSession = SESSIONS.get(fragment);
-                        if (curSession == null || curSession.curTrack == null) return;
-                        if (curSession.pendingNextAdamId != nextMeta.adamId) return;
-                        curSession.pendingNextAdamId = -1L;
-                        curSession.nextTrack = nextMeta.withTtml(fetched);
-                        rebuildAndAttachMerged(fragment, curSession, curSession.prefetchToken);
-                    });
-                } else {
-                    MAIN.post(() -> {
-                        FragmentSession curSession = SESSIONS.get(fragment);
-                        if (curSession != null && curSession.pendingNextAdamId == nextMeta.adamId) {
-                            curSession.pendingNextAdamId = -1L;
-                        }
-                    });
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "Prefetch failed for adamId=" + nextMeta.adamId, t);
-                MAIN.post(() -> {
-                    FragmentSession curSession = SESSIONS.get(fragment);
-                    if (curSession != null && curSession.pendingNextAdamId == nextMeta.adamId) {
-                        curSession.pendingNextAdamId = -1L;
-                    }
-                });
-            } finally {
-                IN_FLIGHT_PREFETCH.remove(nextMeta.adamId);
-            }
+            String fetched = fetchTrackTtml(nextMeta, langs, scripts);
+            MAIN.post(() -> {
+                List<java.util.function.Consumer<String>> subscribers = PREFETCH_WAITERS.remove(key);
+                if (fetched != null && !fetched.trim().isEmpty()) PREFETCH_CACHE.put(key, fetched);
+                if (subscribers != null) subscribers.forEach(consumer -> consumer.accept(fetched));
+            });
         });
     }
 
+    private static void acceptPrefetch(Object fragment, FragmentSession session, TrackInfo request, String ttml) {
+        if (SESSIONS.get(fragment) != session || session.pendingNext != request) return;
+        session.pendingNext = null;
+        if (ttml == null || ttml.trim().isEmpty() || session.curTrack == null) return;
+        session.nextTrack = request.withTtml(ttml);
+        rebuildAndAttachMerged(fragment, session, session.prefetchToken);
+    }
+
+    private static boolean sameOccurrence(TrackInfo a, TrackInfo b) {
+        return a != null && b != null && a.adamId == b.adamId
+                && (a.queueId != 0L && b.queueId != 0L ? a.queueId == b.queueId
+                : a.timelineIndex == b.timelineIndex);
+    }
     private static void refreshCrossfadeOffsetIfActive(
             Set<Long> leadIds, Set<Long> followIds, long offsetMs) {
         List<Map.Entry<Object, FragmentSession>> snapshot;
@@ -866,46 +883,110 @@ public final class ContinuousLyrics {
                     ContinuousLyricsPolicy.capRollingWindow(prevInput, curInput, nextInput);
             if (window.isEmpty()) return; // Nothing to merge yet
 
-            long prevToCur = 0L;
+            long prevStep = 0L;
             if (prevInput != null) {
                 Long cf = lookupCrossfadeOffset(session.prevTrack, session.curTrack);
-                prevToCur = ContinuousLyricsPolicy.computeNextTrackStartOffsetMs(
+                prevStep = ContinuousLyricsPolicy.computeNextTrackStartOffsetMs(
                         0L, prevInput.durationMs, cf != null ? cf : 0L);
             }
-            long curToNext = 0L;
+            long nextStep = 0L;
             if (nextInput != null) {
                 Long cf = lookupCrossfadeOffset(session.curTrack, session.nextTrack);
-                curToNext = ContinuousLyricsPolicy.computeNextTrackStartOffsetMs(
+                nextStep = ContinuousLyricsPolicy.computeNextTrackStartOffsetMs(
                         0L, curInput.durationMs, cf != null ? cf : 0L);
             }
 
-            ContinuousLyricsPolicy.MergedLyrics merged =
-                    ContinuousLyricsPolicy.mergeTracks(window, prevToCur, curToNext);
-            if (merged == null || merged.ttml == null || merged.ttml.isEmpty()) return;
-
-            Object newSongPtr = LrclibReflection.parseTtmlToSongInfoPtr(
-                    merged.ttml,
-                    session.curTrack.adamId,
-                    session.curTrack.queueId,
-                    session.curTrack.lyricsId,
-                    session.curTrack.script);
-            if (newSongPtr == null) return;
-
-            ContinuousLyricsPolicy.TrackSegmentSpan curSpan =
-                    merged.findSegmentByRole(ContinuousLyricsPolicy.SegmentRole.CURRENT);
-            if (curSpan == null) return;
-
-            ActiveMerged newActive = new ActiveMerged(
-                    merged,
-                    session.curTrack.adamId,
-                    curSpan.startOffsetMs,
-                    merged.segments.indexOf(curSpan),
-                    curToNext);
-
-            applyMergedToAdapter(fragment, recycler, adapter, session, newSongPtr, newActive);
+            ActiveMerged old = MERGED_BY_SONG_PTR.get(getFragmentSongInfoPtr(fragment));
+            if (old != null && prevInput != null && old.activeSegmentIndex > 0
+                    && old.tracks.get(old.activeSegmentIndex - 1).occurrence == session.prevTrack.occurrence) {
+                prevStep = old.activeClockOffsetMs
+                        - old.layout.segments.get(old.activeSegmentIndex - 1).startOffsetMs;
+            }
+            final long prevToCur = prevStep;
+            final long curToNext = nextStep;
+            if (old != null && old.tracks.size() == window.size()
+                    && old.activeSegmentIndex == (prevInput == null ? 0 : 1)
+                    && old.currentToNextOffsetMs == curToNext) {
+                boolean identical = true;
+                for (int i = 0; i < window.size(); i++) {
+                    TrackInfo track = old.tracks.get(i);
+                    ContinuousLyricsPolicy.TrackSegmentInput input = window.get(i);
+                    identical &= track.adamId == input.adamId && track.queueId == input.queueId
+                            && track.durationMs == input.durationMs && track.ttml.equals(input.ttml);
+                }
+                if (identical) return;
+            }
+            TrackInfo previous = session.prevTrack;
+            TrackInfo current = session.curTrack;
+            TrackInfo next = session.nextTrack;
+            TrackInfo[] byRole = {previous, current, next};
+            int generation = ++session.mergeGeneration;
+            Object expectedSong = getFragmentSongInfoPtr(fragment);
+            session.pendingLayout = null;
+            PREFETCH_EXECUTOR.execute(() -> {
+                ContinuousLyricsPolicy.MergedLyrics merged =
+                        ContinuousLyricsPolicy.mergeTracks(window, prevToCur, curToNext);
+                if (merged == null) return;
+                List<TrackInfo> tracks = new ArrayList<>(merged.segments.size());
+                for (ContinuousLyricsPolicy.TrackSegmentSpan span : merged.segments) {
+                    tracks.add(byRole[span.role.ordinal()]);
+                }
+                MAIN.post(() -> {
+                    if (session.mergeGeneration != generation || SESSIONS.get(fragment) != session) return;
+                    Runnable publish = () -> {
+                        Object currentAdapter = getFragmentAdapter(fragment);
+                        if (getFragmentSongInfoPtr(fragment) != expectedSong
+                                || currentAdapter == null
+                                || callNoArgs(recycler, "getAdapter") != currentAdapter) return;
+                        try {
+                            Object newSongPtr = LrclibReflection.parseTtmlToSongInfoPtr(
+                                    merged.ttml, current.adamId, current.queueId, current.lyricsId, current.script);
+                            if (newSongPtr == null) return;
+                            int index = merged.segments.indexOf(
+                                    merged.findSegmentByRole(ContinuousLyricsPolicy.SegmentRole.CURRENT));
+                            ActiveMerged candidate = new ActiveMerged(merged, current.adamId,
+                                    merged.segments.get(index).startOffsetMs, index, curToNext, tracks);
+                            if (!prepareAlignment(newSongPtr, candidate, currentAdapter)) return;
+                            applyMergedToAdapter(fragment, recycler, currentAdapter, session, newSongPtr, candidate);
+                        } catch (Exception e) {
+                            Log.w(TAG, "Could not attach merged lyrics", e);
+                        }
+                    };
+                    session.pendingLayout = publish;
+                    publishWhenSafe(fragment, session, generation);
+                });
+            });
         } catch (Throwable t) {
             Log.w(TAG, "rebuildAndAttachMerged failed", t);
         }
+    }
+
+    private static void publishWhenSafe(Object fragment, FragmentSession session, int generation) {
+        if (SESSIONS.get(fragment) != session || session.mergeGeneration != generation
+                || session.pendingLayout == null || session.pendingRenderer != null) return;
+        Object browser = LrclibReflection.getMediaBrowser(fragment);
+        ActiveMerged old = MERGED_BY_SONG_PTR.get(getFragmentSongInfoPtr(fragment));
+        ViewGroup recycler = getFragmentRecyclerView(fragment);
+        if (recycler == null) return;
+        long waitMs = 0L;
+        if (old != null && old.activeSegmentIndex > 0
+                && asBoolean(callNoArgs(browser, "isPlaying"), false)) {
+            ContinuousLyricsPolicy.TrackSegmentSpan prev = old.layout.segments.get(old.activeSegmentIndex - 1);
+            long position = old.activeClockOffsetMs + asLong(callNoArgs(browser, "getCurrentPosition"), 0L);
+            waitMs = prev.startOffsetMs + prev.durationMs - position;
+        }
+        if (waitMs > 0L) {
+            MAIN.postDelayed(() -> publishWhenSafe(fragment, session, generation), waitMs);
+            return;
+        }
+        if (Boolean.TRUE.equals(callNoArgs(recycler, "isComputingLayout"))
+                || asInt(callNoArgs(recycler, "getScrollState"), 0) != 0) {
+            recycler.postOnAnimation(() -> publishWhenSafe(fragment, session, generation));
+            return;
+        }
+        Runnable publish = session.pendingLayout;
+        session.pendingLayout = null;
+        publish.run();
     }
 
     private static ContinuousLyricsPolicy.TrackSegmentSpan getActiveSegment(ActiveMerged active) {
@@ -952,37 +1033,36 @@ public final class ContinuousLyrics {
             ViewGroup recycler,
             Object oldAdapter,
             Object newAdapter,
-            FragmentSession session,
             Object newSongPtr,
-            ActiveMerged newActive) throws Exception {
+            ActiveMerged newActive,
+            boolean refreshClock) throws Exception {
         Object oldSongPtr = getFragmentSongInfoPtr(fragment);
         ActiveMerged oldActive = oldSongPtr != null ? MERGED_BY_SONG_PTR.get(oldSongPtr) : null;
 
-        int removedTopLines = 0;
-        if (oldActive != null
-                && !oldActive.layout.segments.isEmpty()
-                && !newActive.layout.segments.isEmpty()) {
-            ContinuousLyricsPolicy.TrackSegmentSpan oldFirst = oldActive.layout.segments.get(0);
-            ContinuousLyricsPolicy.TrackSegmentSpan newFirst = newActive.layout.segments.get(0);
-            if (oldFirst.adamId != newFirst.adamId && oldFirst.footerLineIndex >= 0) {
-                removedTopLines = oldFirst.footerLineIndex + 1;
-            }
-        }
         int oldInterlude = getAdapterInterludeIndex(oldAdapter);
-        int removedTopRows = removedTopLines
-                + ((oldInterlude >= 0 && oldInterlude < removedTopLines) ? 1 : 0);
-
-        // Preserve the visible lines across the adapter swap so the handoff does not jump to
-        // the start of the merged document while the new track's first lyric has not begun.
+        Set<Integer> active = activeLineIds(oldAdapter, false);
+        Set<Integer> previous = activeLineIds(oldAdapter, true);
+        Object layoutMgr = getFragmentLayoutManager(fragment);
         int anchorPos = -1;
         int anchorTopPx = 0;
-        Object layoutMgr = getFragmentLayoutManager(fragment);
         if (layoutMgr != null) {
-            anchorPos = asInt(callNoArgs(layoutMgr, "e1"), -1);
-            if (anchorPos >= 0 && recycler.getChildCount() > 0) {
-                View firstChild = recycler.getChildAt(0);
-                if (firstChild != null) {
-                    anchorTopPx = firstChild.getTop() - recycler.getPaddingTop();
+            int first = asInt(callNoArgs(layoutMgr, "e1"), -1);
+            int last = asInt(callNoArgs(layoutMgr, "f1"), -1);
+            Method findChild = findMethod(layoutMgr.getClass(), "F", int.class);
+            Object orientation = getField(layoutMgr, "N");
+            Method decoratedStart = orientation == null ? null : findMethod(orientation.getClass(), "b", View.class);
+            List<Long> newRows = rowKeys(newActive, -1);
+            List<Long> oldRows = oldActive == null ? Collections.emptyList() : rowKeys(oldActive, oldInterlude);
+            for (int pos = first; pos >= 0 && pos <= last && findChild != null; pos++) {
+                int target = oldActive == null ? pos
+                        : pos < oldRows.size() ? newRows.indexOf(oldRows.get(pos)) : -1;
+                if (target < 0 || target >= newRows.size()) continue;
+                if (findChild.invoke(layoutMgr, pos) instanceof View child) {
+                    anchorPos = target;
+                    int top = decoratedStart == null ? child.getTop()
+                            : asInt(decoratedStart.invoke(orientation, child), child.getTop());
+                    anchorTopPx = top - recycler.getPaddingTop();
+                    break;
                 }
             }
         }
@@ -995,15 +1075,28 @@ public final class ContinuousLyrics {
 
         // Initialize the target adapter fully before attaching it, mirroring B2's reset path.
         callOneArg(newAdapter, "R", getSongInfoPtrClass(), newSongPtr);
-        updateAdapterFields(newAdapter, newSongPtr, newActive.layout, 0);
+        updateAdapterFields(newAdapter, newSongPtr, newActive.layout);
+        if (oldActive != null) {
+            if (oldActive != newActive) {
+                remapSet(active, oldActive, newActive);
+                remapSet(previous, oldActive, newActive);
+            }
+            seedLineIds(newAdapter, active, false);
+            seedLineIds(newAdapter, previous, true);
+        }
+        copyRendererFlags(oldAdapter, newAdapter);
+        Object clock = callNoArgs(getField(fragment, "S0"), "a");
+        if (clock != null) {
+            boolean word = isWordAdapterClass(newAdapter.getClass());
+            callOneArg(clock, "suggestWordOffset", int.class, word ? -100 : 0);
+        }
 
         setFragmentAdapter(fragment, newAdapter);
         setFragmentSongInfoPtr(fragment, newSongPtr);
-        session.currentSongPtr = newSongPtr;
         MERGED_BY_SONG_PTR.put(newSongPtr, newActive);
-        LyricsInterludes.setActiveSong(newSongPtr);
-        if (oldSongPtr != null && oldSongPtr != newSongPtr) {
-            MERGED_BY_SONG_PTR.remove(oldSongPtr);
+        if (oldSongPtr != newSongPtr) {
+            LyricsInterludes.setActiveSong(newSongPtr);
+            if (oldSongPtr != null) MERGED_BY_SONG_PTR.remove(oldSongPtr);
         }
 
         clearRecycledViewPool(recycler);
@@ -1012,19 +1105,50 @@ public final class ContinuousLyrics {
         if (setAdapter != null) setAdapter.invoke(recycler, newAdapter);
 
         if (layoutMgr != null && anchorPos >= 0) {
-            int targetPos = Math.max(0, anchorPos - removedTopRows);
             Method scrollToPosWithOffset = findMethod(layoutMgr.getClass(), "u1", int.class, int.class);
             if (scrollToPosWithOffset != null) {
-                scrollToPosWithOffset.invoke(layoutMgr, targetPos, anchorTopPx);
+                scrollToPosWithOffset.invoke(layoutMgr, anchorPos, anchorTopPx);
             }
         }
 
         if (newAdapter instanceof LyricsBlur.Adapter) {
             LyricsBlur.onRowsChanged((LyricsBlur.Adapter) newAdapter);
         }
-        triggerProcessEvents(fragment);
-        final Object frag = fragment;
-        MAIN.postDelayed(() -> triggerProcessEvents(frag), 150);
+        if (refreshClock) triggerProcessEvents(fragment);
+    }
+
+    private static Set<Integer> activeLineIds(Object adapter, boolean previous) {
+        Set<Integer> result = new LinkedHashSet<>();
+        if (lineState(adapter, previous) instanceof Set<?> values) {
+            for (Object value : values) {
+                if (value instanceof Integer line) result.add(line);
+            }
+        }
+        return result;
+    }
+
+    private static Object lineState(Object adapter, boolean previous) {
+        return getField(adapter, isWordAdapterClass(adapter.getClass())
+                ? previous ? "s" : "r"
+                : previous ? "o" : "n");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void seedLineIds(Object adapter, Set<Integer> lines, boolean previous) {
+        if (lineState(adapter, previous) instanceof Set<?> state) {
+            ((Set<Integer>) state).addAll(lines);
+        }
+    }
+
+    private static void copyRendererFlags(Object oldAdapter, Object newAdapter) throws Exception {
+        for (String field : new String[]{"d", "e", "f"}) {
+            Object value = getField(oldAdapter, field);
+            Field target = findDeclaredField(newAdapter.getClass(), field);
+            if (target != null && value instanceof Boolean) target.set(newAdapter, value);
+        }
+        boolean word = isWordAdapterClass(oldAdapter.getClass());
+        callOneArg(newAdapter, "P", boolean.class, Boolean.TRUE.equals(getField(oldAdapter, word ? "A" : "s")));
+        callOneArg(newAdapter, "Q", boolean.class, Boolean.TRUE.equals(callNoArgs(oldAdapter, "C")));
     }
 
     private static void clearRecycledViewPool(ViewGroup recycler) {
@@ -1050,19 +1174,16 @@ public final class ContinuousLyrics {
         Object desiredAdapter = selectAdapterForSegment(fragment, newActive, adapter);
         if (desiredAdapter != null && desiredAdapter != adapter) {
             switchAdapterForMerged(
-                    fragment, recycler, adapter, desiredAdapter, session, newSongPtr, newActive);
+                    fragment, recycler, adapter, desiredAdapter, newSongPtr, newActive, true);
             return;
         }
 
-        int oldLineCount = getAdapterLineCount(adapter);
         int oldInterlude = getAdapterInterludeIndex(adapter);
-        int oldAdapterCount = oldLineCount + (oldInterlude >= 0 ? 2 : 1);
 
         if (oldActive == null) {
             // Adapter currently holds a native/unmerged SongInfoPtr. Use the adapter's own setter so
             // n8c, writers, duet map, timing flags and active state reset cleanly.
             setFragmentSongInfoPtr(fragment, newSongPtr);
-            session.currentSongPtr = newSongPtr;
             MERGED_BY_SONG_PTR.put(newSongPtr, newActive);
             LyricsInterludes.setActiveSong(newSongPtr);
             callOneArg(adapter, "R", getSongInfoPtrClass(), newSongPtr);
@@ -1073,87 +1194,127 @@ public final class ContinuousLyrics {
             return;
         }
 
-        int removedTopLines = 0;
-        if (!oldActive.layout.segments.isEmpty() && !newActive.layout.segments.isEmpty()) {
-            ContinuousLyricsPolicy.TrackSegmentSpan oldFirst = oldActive.layout.segments.get(0);
-            ContinuousLyricsPolicy.TrackSegmentSpan newFirst = newActive.layout.segments.get(0);
-            if (oldFirst.adamId != newFirst.adamId && oldFirst.footerLineIndex >= 0) {
-                removedTopLines = oldFirst.footerLineIndex + 1;
-            }
-        }
-        int removedTopRows = removedTopLines
-                + ((oldInterlude >= 0 && oldInterlude < removedTopLines) ? 1 : 0);
-
-        // Capture scroll anchor if we are trimming rows off the top.
-        int anchorPos = -1;
-        int anchorTopPx = 0;
-        Object layoutMgr = getFragmentLayoutManager(fragment);
-        if (removedTopRows > 0 && layoutMgr != null) {
-            anchorPos = asInt(callNoArgs(layoutMgr, "e1"), -1);
-            if (anchorPos >= 0 && recycler.getChildCount() > 0) {
-                View firstChild = recycler.getChildAt(0);
-                if (firstChild != null) {
-                    anchorTopPx = firstChild.getTop() - recycler.getPaddingTop();
+        int newDots = oldInterlude < 0 ? -1 : remapLine(oldActive, newActive, oldInterlude);
+        List<Long> oldRows = rowKeys(oldActive, oldInterlude);
+        List<Long> newRows = rowKeys(newActive, newDots);
+        ContinuousLyricsPolicy.RowOverlap overlap = ContinuousLyricsPolicy.sharedRows(oldRows, newRows);
+        boolean reindexed = !sameLineIndices(oldActive, newActive);
+        boolean structural = !oldRows.equals(newRows);
+        View anchor = null;
+        int anchorPosition = -1;
+        int anchorTop = 0;
+        Object layoutManager = getFragmentLayoutManager(fragment);
+        if (structural && overlap.count > 0 && layoutManager != null) {
+            int first = asInt(callNoArgs(layoutManager, "e1"), -1);
+            if (first >= overlap.oldStart && first < overlap.oldStart + overlap.count) {
+                Method findChild = findMethod(layoutManager.getClass(), "F", int.class);
+                Object view = findChild == null ? null : findChild.invoke(layoutManager, first);
+                if (view instanceof View child) {
+                    anchor = child;
+                    anchorPosition = overlap.newStart + first - overlap.oldStart;
+                    Object orientation = getField(layoutManager, "N");
+                    Method decoratedStart = orientation == null ? null
+                            : findMethod(orientation.getClass(), "b", View.class);
+                    int top = decoratedStart == null ? child.getTop()
+                            : asInt(decoratedStart.invoke(orientation, child), child.getTop());
+                    anchorTop = top - recycler.getPaddingTop();
                 }
             }
         }
 
-        // Swap SongInfoPtr on fragment & adapter, rebuild n8c, writers, duet map, timing flags.
+        // Install the data before notifying RecyclerView. Its callbacks read the new counts.
         setFragmentSongInfoPtr(fragment, newSongPtr);
-        session.currentSongPtr = newSongPtr;
         MERGED_BY_SONG_PTR.put(newSongPtr, newActive);
         LyricsInterludes.setActiveSong(newSongPtr);
-
-        updateAdapterFields(adapter, newSongPtr, newActive.layout, removedTopLines);
-
-        int newLineCount = getAdapterLineCount(adapter);
-        int newInterlude = getAdapterInterludeIndex(adapter);
-        if (newInterlude > newLineCount) {
-            setAdapterInterludeIndex(adapter, -1);
-            newInterlude = -1;
+        updateAdapterFields(adapter, newSongPtr, newActive.layout);
+        if (reindexed || newDots != oldInterlude) {
+            reindexNativeState(fragment, adapter, oldActive, newActive, oldInterlude, newDots);
         }
-        int newAdapterCount = newLineCount + (newInterlude >= 0 ? 2 : 1);
+        setAdapterInterludeIndex(adapter, newDots);
 
-        if (removedTopRows > 0) {
-            int remainingAfterRemove = Math.max(0, oldAdapterCount - removedTopRows);
-            notifyAdapterRemoved(adapter, 0, removedTopRows);
-            if (remainingAfterRemove > 0) {
-                notifyAdapterChanged(adapter, remainingAfterRemove - 1, 1);
+        int oldEnd = overlap.oldStart + overlap.count;
+        int newEnd = overlap.newStart + overlap.count;
+        if (oldEnd < oldRows.size()) notifyAdapterRemoved(adapter, oldEnd, oldRows.size() - oldEnd);
+        if (overlap.oldStart > 0) notifyAdapterRemoved(adapter, 0, overlap.oldStart);
+        if (overlap.newStart > 0) notifyAdapterInserted(adapter, 0, overlap.newStart);
+        if (newEnd < newRows.size()) notifyAdapterInserted(adapter, newEnd, newRows.size() - newEnd);
+        for (int i = 0; i < overlap.count; i++) {
+            if (rowContentChanged(oldActive, newActive,
+                    oldRows.get(overlap.oldStart + i), reindexed)) {
+                notifyAdapterChanged(adapter, overlap.newStart + i, 1);
             }
-            int inserted = newAdapterCount - remainingAfterRemove;
-            if (inserted > 0) {
-                notifyAdapterInserted(adapter, remainingAfterRemove, inserted);
-            }
-            if (layoutMgr != null && anchorPos >= 0) {
-                Method scrollToPosWithOffset = findMethod(layoutMgr.getClass(), "u1", int.class, int.class);
-                if (scrollToPosWithOffset != null) {
-                    scrollToPosWithOffset.invoke(layoutMgr, Math.max(0, anchorPos - removedTopRows), anchorTopPx);
-                }
-            }
-        } else if (newAdapterCount > oldAdapterCount && oldAdapterCount > 0) {
-            // Pure live bottom append: zero flicker, zero animation reset.
-            notifyAdapterChanged(adapter, oldAdapterCount - 1, 1);
-            notifyAdapterInserted(adapter, oldAdapterCount, newAdapterCount - oldAdapterCount);
-        } else if (newAdapterCount == oldAdapterCount && oldAdapterCount > 0) {
-            // Crossfade offset refresh or equivalent in-place layout change: rebind rows.
-            notifyAdapterChanged(adapter, 0, newAdapterCount);
-        } else {
-            notifyAdapterAllChanged(adapter);
         }
 
-        if (adapter instanceof LyricsBlur.Adapter) {
+        if (anchor != null && anchor.getParent() == recycler
+                && overlap.oldStart != overlap.newStart
+                && asInt(callNoArgs(recycler, "getScrollState"), 0) == 0) {
+            Method scroll = findMethod(layoutManager.getClass(), "u1", int.class, int.class);
+            if (scroll != null) scroll.invoke(layoutManager, anchorPosition, anchorTop);
+        }
+        if (structural && adapter instanceof LyricsBlur.Adapter) {
             LyricsBlur.onRowsChanged((LyricsBlur.Adapter) adapter);
         }
+        triggerProcessEvents(fragment);
     }
 
-    private static void notifyAdapterAllChanged(Object adapter) {
-        try {
-            Method notifyAll = findMethod(adapter.getClass(), "g");
-            if (notifyAll != null) notifyAll.invoke(adapter);
-        } catch (Throwable ignored) {
+    private static final long DOTS_KEY = -2L;
+
+    private static List<Long> rowKeys(ActiveMerged active, int dots) {
+        List<Long> keys = new ArrayList<>(active.layout.totalLineCount + 2);
+        for (int i = 0; i <= active.layout.totalLineCount; i++) {
+            if (i == dots) keys.add(DOTS_KEY);
+            var span = active.layout.findSegmentForLine(i);
+            int index = span == null ? active.tracks.size() - 1 : active.layout.segments.indexOf(span);
+            long row = span == null || i == span.footerLineIndex ? 0xffffffffL : i - span.firstLineIndex;
+            keys.add((active.tracks.get(index).occurrence << 32) | row);
         }
+        return keys;
     }
 
+    private static int trackIndex(ActiveMerged active, long occurrence) {
+        for (int i = 0; i < active.tracks.size(); i++) {
+            if (active.tracks.get(i).occurrence == occurrence) return i;
+        }
+        return -1;
+    }
+
+    private static boolean rowContentChanged(ActiveMerged old, ActiveMerged next, long row, boolean reindexed) {
+        if (row == DOTS_KEY) return false;
+        int i = trackIndex(old, row >>> 32);
+        int j = trackIndex(next, row >>> 32);
+        if (i < 0 || j < 0) return true;
+        if ((row & 0xffffffffL) == 0xffffffffL) {
+            var before = old.layout.segments.get(i);
+            var after = next.layout.segments.get(j);
+            return (before.footerLineIndex < 0) != (after.footerLineIndex < 0)
+                    || !before.writersText.equals(after.writersText);
+        }
+        return old.layout.wordTiming != next.layout.wordTiming
+                || !old.tracks.get(i).ttml.equals(next.tracks.get(j).ttml)
+                || (reindexed && old.layout.segments.get(i).firstLineIndex
+                        != next.layout.segments.get(j).firstLineIndex);
+    }
+
+    private static boolean sameLineIndices(ActiveMerged old, ActiveMerged next) {
+        for (int i = 0; i < old.tracks.size(); i++) {
+            int j = trackIndex(next, old.tracks.get(i).occurrence);
+            if (j < 0 || old.layout.segments.get(i).firstLineIndex
+                    != next.layout.segments.get(j).firstLineIndex) return false;
+        }
+        return true;
+    }
+
+    private static int remapLine(ActiveMerged old, ActiveMerged next, int line) {
+        var before = old.layout.findSegmentForLine(line);
+        if (before == null) return -1;
+        int i = old.layout.segments.indexOf(before);
+        int j = trackIndex(next, old.tracks.get(i).occurrence);
+        if (j < 0) return -1;
+        var after = next.layout.segments.get(j);
+        if (line == before.footerLineIndex) return after.footerLineIndex;
+        int mapped = after.firstLineIndex + line - before.firstLineIndex;
+        return mapped <= after.lastLineIndex ? mapped : -1;
+    }
     // -------------------------------------------------------------------------
     // TTML fetching (offline file + online MediaAPI coroutine bridge)
     // -------------------------------------------------------------------------
@@ -1458,8 +1619,11 @@ public final class ContinuousLyrics {
         FragmentSession session = SESSIONS.get(fragment);
         if (session == null) return;
         session.prefetchToken++;
-        session.pendingNextAdamId = -1L;
-        session.currentSongPtr = null;
+        session.pendingNext = null;
+        session.mergeGeneration++;
+        session.pendingLayout = null;
+        session.holdRendererFor = null;
+        session.pendingRenderer = null;
         session.prevTrack = null;
         session.curTrack = null;
         session.nextTrack = null;
@@ -1497,7 +1661,6 @@ public final class ContinuousLyrics {
         }
         return "mkl$d";
     }
-
     private static long readWindowDurationMs(Object timeline, int index, int windowCount) {
         if (timeline == null || index < 0 || index >= windowCount) return 0L;
         TrackInfo info = readTimelineTrack(timeline, index);
@@ -1571,8 +1734,7 @@ public final class ContinuousLyrics {
     private static void updateAdapterFields(
             Object adapter,
             Object newSongPtr,
-            ContinuousLyricsPolicy.MergedLyrics layout,
-            int removedTopLines) throws Exception {
+            ContinuousLyricsPolicy.MergedLyrics layout) throws Exception {
         Class<?> cls = adapter.getClass();
         Object nativeSong = callNoArgs(newSongPtr, "get");
         if (nativeSong == null) return;
@@ -1586,12 +1748,10 @@ public final class ContinuousLyrics {
         // 2. Update n8c field (p in kka, m in fvf)
         Object sections = callNoArgs(nativeSong, "getSections");
         Field n8cField = findN8cField(cls);
-        Object newN8c = null;
         if (n8cField != null && sections != null) {
             Constructor<?> ctor = n8cField.getType().getDeclaredConstructor(sections.getClass());
             ctor.setAccessible(true);
-            newN8c = ctor.newInstance(sections);
-            n8cField.set(adapter, newN8c);
+            n8cField.set(adapter, ctor.newInstance(sections));
         }
 
         // 3. Update writers CharSequence field (K in kka, z in fvf)
@@ -1615,13 +1775,7 @@ public final class ContinuousLyrics {
             e0Field.setInt(adapter, countPersonAgents(nativeSong));
         }
 
-        // 5. Shift active line sets if top PREV segment was dropped
-        if (removedTopLines > 0) {
-            shiftAdapterActiveLineState(adapter, removedTopLines);
-        }
 
-        // 6. Rebuild duet map (d0) in kka if present
-        rebuildKkaDuetMapIfNeeded(adapter, newSongPtr, newN8c);
     }
 
     private static int countPersonAgents(Object nativeSong) {
@@ -1642,128 +1796,240 @@ public final class ContinuousLyrics {
         }
     }
 
+    private static void reindexNativeState(Object fragment, Object adapter, ActiveMerged old,
+            ActiveMerged next, int oldDots, int newDots) throws Exception {
+        boolean word = isWordAdapterClass(adapter.getClass());
+        for (String name : word ? new String[]{"q", "r", "s"} : new String[]{"n", "o"}) {
+            remapSet(getField(adapter, name), old, next);
+        }
+        if (word) {
+            for (String name : new String[]{"w", "x"}) remapSparse(getField(adapter, name), old, next);
+            Integer oldSelection = (Integer) getField(adapter, "u");
+            if (oldSelection != null) {
+                int mapped = remapLine(old, next, oldSelection);
+                findDeclaredField(adapter.getClass(), "u").set(adapter, mapped < 0 ? null : mapped);
+                if (mapped < 0 && getField(adapter, "t") instanceof Set<?> words) words.clear();
+            }
+        }
+        remapSet(getField(fragment, "B0"), old, next);
+        remapSparse(getField(fragment, "C0"), old, next);
+        remapSparse(getField(fragment, "D0"), old, next);
+        Object heights = getField(fragment, "E0");
+        if (heights instanceof android.util.SparseIntArray array) {
+            android.util.SparseIntArray previous = array.clone();
+            array.clear();
+            for (int i = 0; i < previous.size(); i++) {
+                int line = remapLine(old, next, previous.keyAt(i));
+                if (line >= 0) array.put(line, previous.valueAt(i));
+            }
+        }
+        for (String name : new String[]{"z0", "A0"}) {
+            remapPosition(fragment, name, old, next, oldDots, newDots);
+        }
+        Object animator = getField(fragment, "k0");
+        if (animator != null) remapPosition(animator, "t", old, next, oldDots, newDots);
+    }
+
+    private static void remapPosition(Object target, String name, ActiveMerged old,
+            ActiveMerged next, int oldDots, int newDots) throws Exception {
+        Field field = findDeclaredField(target.getClass(), name);
+        if (field == null || field.getType() != int.class) return;
+        int position = field.getInt(target);
+        if (position < 0) return;
+        if (position == oldDots) {
+            field.setInt(target, newDots);
+            return;
+        }
+        int line = remapLine(old, next, oldDots >= 0 && position > oldDots ? position - 1 : position);
+        field.setInt(target, newDots >= 0 && line >= newDots ? line + 1 : line);
+    }
+
     @SuppressWarnings("unchecked")
-    private static void shiftAdapterActiveLineState(Object adapter, int delta) {
-        Class<?> cls = adapter.getClass();
-        for (Field f : cls.getDeclaredFields()) {
-            if (Modifier.isStatic(f.getModifiers())) continue;
-            try {
-                f.setAccessible(true);
-                Class<?> type = f.getType();
-                if (type == TreeSet.class) {
-                    TreeSet<Integer> set = (TreeSet<Integer>) f.get(adapter);
-                    if (set != null && !set.isEmpty()) {
-                        List<Integer> shifted = new ArrayList<>(set.size());
-                        for (Integer v : set) {
-                            if (v != null && v - delta >= 0) shifted.add(v - delta);
-                        }
-                        set.clear();
-                        set.addAll(shifted);
-                    }
-                } else if (type == LinkedHashSet.class) {
-                    LinkedHashSet<Object> set = (LinkedHashSet<Object>) f.get(adapter);
-                    if (set != null && !set.isEmpty()) {
-                        List<Object> shifted = new ArrayList<>(set.size());
-                        boolean allInts = true;
-                        for (Object o : set) {
-                            if (!(o instanceof Integer)) {
-                                allInts = false;
-                                break;
-                            }
-                            int v = (Integer) o - delta;
-                            if (v >= 0) shifted.add(v);
-                        }
-                        if (allInts) {
-                            set.clear();
-                            set.addAll(shifted);
-                        }
-                    }
-                } else if (type == SparseArray.class) {
-                    SparseArray<Object> arr = (SparseArray<Object>) f.get(adapter);
-                    if (arr != null && arr.size() > 0 && arr.valueAt(0) instanceof SortedSet) {
-                        List<int[]> keys = new ArrayList<>(arr.size());
-                        List<Object> vals = new ArrayList<>(arr.size());
-                        for (int i = 0; i < arr.size(); i++) {
-                            int k = arr.keyAt(i) - delta;
-                            if (k >= 0) {
-                                keys.add(new int[]{k});
-                                vals.add(arr.valueAt(i));
-                            }
-                        }
-                        arr.clear();
-                        for (int i = 0; i < keys.size(); i++) {
-                            arr.put(keys.get(i)[0], vals.get(i));
-                        }
-                    }
-                } else if (type == Integer.class) {
-                    Integer val = (Integer) f.get(adapter);
-                    if (val != null) {
-                        f.set(adapter, val - delta >= 0 ? val - delta : null);
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        // Shift interlude index field (F in kka, x in fvf)
-        int interlude = getAdapterInterludeIndex(adapter);
-        if (interlude >= 0) {
-            setAdapterInterludeIndex(adapter, interlude - delta >= 0 ? interlude - delta : -1);
+    private static void remapSet(Object value, ActiveMerged old, ActiveMerged next) {
+        if (!(value instanceof java.util.Collection<?> raw) || raw.isEmpty()) return;
+        java.util.Collection<Integer> set = (java.util.Collection<Integer>) raw;
+        List<Integer> saved = new ArrayList<>(set);
+        set.clear();
+        for (int line : saved) {
+            int mapped = remapLine(old, next, line);
+            if (mapped >= 0) set.add(mapped);
         }
     }
 
-    private static void rebuildKkaDuetMapIfNeeded(Object adapter, Object songPtr, Object n8c) {
-        if (n8c == null) return;
-        try {
-            // Only kka has method q0(SparseArray, String, int) -> kotlin.Pair and field d0 (SparseArray).
-            Class<?> cls = adapter.getClass();
-            Method q0 = findMethod(cls, "q0", SparseArray.class, String.class, int.class);
-            Field d0Field = findDeclaredField(cls, "d0");
-            if (q0 == null || d0Field == null) return;
+    @SuppressWarnings("unchecked")
+    private static void remapSparse(Object value, ActiveMerged old, ActiveMerged next) {
+        if (!(value instanceof SparseArray<?> raw)) return;
+        SparseArray<Object> rows = (SparseArray<Object>) raw;
+        SparseArray<Object> saved = rows.clone();
+        rows.clear();
+        for (int i = 0; i < saved.size(); i++) {
+            int mapped = remapLine(old, next, saved.keyAt(i));
+            if (mapped >= 0) rows.put(mapped, saved.valueAt(i));
+        }
+    }
+    private static final class AlignmentProfile {
+        final SparseArray<Object> rows;
+        final int personCount;
 
-            Object nativeSong = callNoArgs(songPtr, "get");
-            Object agents = callNoArgs(nativeSong, "getAgents");
-            if (agents == null) return;
-            long agentCount = asLong(callNoArgs(agents, "size"), 0L);
-            if (agentCount <= 1L) {
-                d0Field.set(adapter, null);
-                return;
-            }
-
-            int lineCount = asInt(callNoArgs(n8c, "b"), 0);
-            SparseArray<Object> map = new SparseArray<>(lineCount);
-            Class<?> agentItemClass = Class.forName(
-                    "com.apple.android.music.player.viewmodel.PlayerLyricsViewModel$a");
-            Constructor<?> itemCtor = null;
-            for (Constructor<?> c : agentItemClass.getDeclaredConstructors()) {
-                Class<?>[] p = c.getParameterTypes();
-                if (p.length == 3 && p[0] == String.class && p[2] == int.class) {
-                    c.setAccessible(true);
-                    itemCtor = c;
-                    break;
-                }
-            }
-            if (itemCtor == null) return;
-
-            Method n8cGet = findMethod(n8c.getClass(), "a", int.class);
-            boolean hasRightAligned = false;
-            for (int i = 0; i < lineCount; i++) {
-                Object linePtr = n8cGet.invoke(n8c, i);
-                Object line = callNoArgs(linePtr, "get");
-                if (line == null) continue;
-                int lineId = asInt(callNoArgs(line, "getLineId"), i);
-                String agent = asString(callNoArgs(line, "getAgent"));
-                Object pair = q0.invoke(adapter, map, agent, lineId);
-                if (pair == null) continue;
-                int align = asInt(callNoArgs(pair, "component1"), 1);
-                Object agentType = callNoArgs(pair, "component2");
-                if (align == 6) hasRightAligned = true;
-                map.put(lineId, itemCtor.newInstance(agent, agentType, align));
-            }
-            d0Field.set(adapter, hasRightAligned ? map : null);
-        } catch (Throwable ignored) {
+        AlignmentProfile(SparseArray<Object> rows, int personCount) {
+            this.rows = rows;
+            this.personCount = personCount;
         }
     }
 
+    private static final ThreadLocal<AlignmentProfile> ALIGNMENT_SCOPE = new ThreadLocal<>();
+
+    public static Object enterAlignment(Object adapter, int line, boolean adapterPosition) {
+        AlignmentProfile previous = ALIGNMENT_SCOPE.get();
+        ActiveMerged active = MERGED_BY_SONG_PTR.get(getAdapterSongInfoPtr(adapter));
+        if (active == null || active.alignment == null) {
+            ALIGNMENT_SCOPE.remove();
+        } else {
+            int dots = getAdapterInterludeIndex(adapter);
+            if (adapterPosition && dots >= 0 && line >= dots) line--;
+            AlignmentProfile profile = active.alignment.get(line);
+            if (profile == null) ALIGNMENT_SCOPE.remove();
+            else ALIGNMENT_SCOPE.set(profile);
+        }
+        return previous;
+    }
+
+    public static void leaveAlignment(Object previous) {
+        if (previous == null) ALIGNMENT_SCOPE.remove();
+        else ALIGNMENT_SCOPE.set((AlignmentProfile) previous);
+    }
+
+    public static SparseArray<?> scopedDuetRows(SparseArray<?> fallback) {
+        AlignmentProfile profile = ALIGNMENT_SCOPE.get();
+        return profile == null ? fallback : profile.rows;
+    }
+
+    public static int scopedPersonCount(int fallback) {
+        AlignmentProfile profile = ALIGNMENT_SCOPE.get();
+        return profile == null ? fallback : profile.personCount;
+    }
+
+    private static final class SourceAlignment {
+        final List<String> texts;
+        final List<String> agents;
+        final List<Object> types;
+        final int[] sides;
+        final boolean duet;
+        final int personCount;
+
+        SourceAlignment(List<String> texts, List<String> agents, List<Object> types,
+                int[] sides, boolean duet, int personCount) {
+            this.texts = texts;
+            this.agents = agents;
+            this.types = types;
+            this.sides = sides;
+            this.duet = duet;
+            this.personCount = personCount;
+        }
+    }
+
+    private static final Map<List<String>, SourceAlignment> SOURCE_ALIGNMENT =
+            new LinkedHashMap<List<String>, SourceAlignment>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<List<String>, SourceAlignment> eldest) {
+                    return size() > MAX_TTML_CACHE_ENTRIES;
+                }
+            };
+
+    private static SourceAlignment sourceAlignment(TrackInfo track, Constructor<?> sectionsCtor) throws Exception {
+        List<String> key = java.util.Arrays.asList(track.ttml, track.script);
+        SourceAlignment cached = SOURCE_ALIGNMENT.get(key);
+        if (cached != null) return cached;
+        Object ptr = LrclibReflection.parseTtmlToSongInfoPtr(
+                track.ttml, track.adamId, track.queueId, track.lyricsId, track.script);
+        Object song = callNoArgs(ptr, "get");
+        Object sections = sectionsCtor.newInstance(callNoArgs(song, "getSections"));
+        int count = asInt(callNoArgs(sections, "b"), 0);
+        int persons = countPersonAgents(song);
+        int others = 0;
+        Object agents = callNoArgs(song, "getAgents");
+        long agentCount = asLong(callNoArgs(agents, "size"), 0L);
+        for (long i = 0; i < agentCount; i++) {
+            Object agent = callNoArgs(callOneArg(agents, "get", long.class, i), "get");
+            if ("Other".equals(asString(callNoArgs(agent, "getType")))) others++;
+        }
+        Method isRtl = findMethod(Class.forName("llk"), "a", String.class);
+        List<String> texts = new ArrayList<>(count);
+        List<String> ids = new ArrayList<>(count);
+        List<Object> types = new ArrayList<>(count);
+        List<ContinuousLyricsPolicy.SingerLine> lines = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            Object line = getNativeLine(sections, i);
+            String id = asString(callNoArgs(line, "getAgent"));
+            String html = asString(callNoArgs(line, "getHtmlLineText"));
+            Object agent = id.isEmpty() ? null : callNoArgs(callOneArg(song, "getAgent", String.class, id), "get");
+            Object type = callNoArgs(agent, "getType");
+            ids.add(id);
+            texts.add(visibleText(html));
+            types.add(type);
+            lines.add(new ContinuousLyricsPolicy.SingerLine(id, asString(type),
+                    Boolean.TRUE.equals(isRtl.invoke(null, html))));
+        }
+        int[] sides = ContinuousLyricsPolicy.standaloneAlignment(lines);
+        boolean duet = false;
+        if (persons + others > 1) {
+            for (int side : sides) duet |= side == 6;
+        }
+        SourceAlignment result = new SourceAlignment(texts, ids, types, sides, duet, persons);
+        SOURCE_ALIGNMENT.put(key, result);
+        return result;
+    }
+
+    private static String visibleText(String html) {
+        return Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace('\u00a0', ' ').trim();
+    }
+
+    private static Object getNativeLine(Object sections, int index) throws Exception {
+        return callNoArgs(callOneArg(sections, "a", int.class, index), "get");
+    }
+
+    private static boolean prepareAlignment(Object ptr, ActiveMerged active, Object adapter) throws Exception {
+        Object song = callNoArgs(ptr, "get");
+        Object sections = callNoArgs(song, "getSections");
+        if (sections == null) return false;
+        Field field = findN8cField(adapter.getClass());
+        if (field == null) return false;
+        Constructor<?> sectionsCtor = field.getType().getDeclaredConstructor(sections.getClass());
+        sectionsCtor.setAccessible(true);
+        Object flattened = sectionsCtor.newInstance(sections);
+        if (asInt(callNoArgs(flattened, "b"), -1) != active.layout.totalLineCount) return false;
+
+        Constructor<?> row = Class.forName("com.apple.android.music.player.viewmodel.PlayerLyricsViewModel$a")
+                .getDeclaredConstructors()[0];
+        row.setAccessible(true);
+        SparseArray<AlignmentProfile> byLine = new SparseArray<>();
+        for (int i = 0; i < active.tracks.size(); i++) {
+            var span = active.layout.segments.get(i);
+            SourceAlignment source = sourceAlignment(active.tracks.get(i), sectionsCtor);
+            if (source.texts.size() != span.lastLineIndex - span.firstLineIndex + 1) return false;
+            SparseArray<Object> rows = source.duet ? new SparseArray<>() : null;
+            AlignmentProfile profile = new AlignmentProfile(rows, source.personCount);
+            for (int line = span.firstLineIndex; line <= span.lastLineIndex; line++) {
+                int local = line - span.firstLineIndex;
+                Object nativeLine = getNativeLine(flattened, line);
+                int id = asInt(callNoArgs(nativeLine, "getLineId"), -1);
+                if (id != line || !source.texts.get(local).equals(
+                        visibleText(asString(callNoArgs(nativeLine, "getHtmlLineText"))))) return false;
+                if (rows != null) {
+                    rows.put(id, row.newInstance(source.agents.get(local), source.types.get(local), source.sides[local]));
+                }
+                byLine.put(line, profile);
+            }
+            if (span.footerLineIndex >= 0) {
+                Object footer = getNativeLine(flattened, span.footerLineIndex);
+                if (asInt(callNoArgs(footer, "getLineId"), -1) != span.footerLineIndex
+                        || !visibleText(asString(callNoArgs(footer, "getHtmlLineText"))).isEmpty()) return false;
+                byLine.put(span.footerLineIndex, new AlignmentProfile(null, 0));
+            }
+        }
+        active.alignment = byLine;
+        return true;
+    }
     // -------------------------------------------------------------------------
     // Writers formatting & View helpers
     // -------------------------------------------------------------------------
@@ -1816,6 +2082,10 @@ public final class ContinuousLyrics {
     // -------------------------------------------------------------------------
 
     private static FragmentSession getOrCreateSession(Object fragment) {
+        Object viewModel = LrclibReflection.getLyricsViewModelFromFragment(fragment);
+        if (viewModel != null) {
+            FRAGMENTS_BY_VIEW_MODEL.put(viewModel, new java.lang.ref.WeakReference<>(fragment));
+        }
         synchronized (SESSIONS) {
             FragmentSession s = SESSIONS.get(fragment);
             if (s == null) {
@@ -2043,16 +2313,6 @@ public final class ContinuousLyrics {
         }
     }
 
-    private static int getAdapterLineCount(Object adapter) {
-        try {
-            Field f = findN8cField(adapter.getClass());
-            Object n8c = f != null ? f.get(adapter) : null;
-            return n8c != null ? asInt(callNoArgs(n8c, "b"), 0) : 0;
-        } catch (Throwable ignored) {
-            return 0;
-        }
-    }
-
     private static int getAdapterInterludeIndex(Object adapter) {
         try {
             // kka uses F, fvf uses x
@@ -2101,7 +2361,7 @@ public final class ContinuousLyrics {
     }
 
     private static boolean controllerCrossTrackSeek(
-            ContinuousLyricsPolicy.TrackSegmentSpan seg, long origMs, boolean wasPlaying) {
+            ContinuousLyricsPolicy.TrackSegmentSpan seg, int relativeIndex, long origMs, boolean wasPlaying) {
         Object controller = getPlayerController();
         if (controller == null || seg == null) {
             Log.w(TAG, "controllerCrossTrackSeek no controller");
@@ -2115,10 +2375,10 @@ public final class ContinuousLyrics {
             if (byQueueId) {
                 iface.getMethod("skipToQueueItemWithId", long.class).invoke(controller, seg.queueId);
                 skipped = true;
-            } else if (seg.role == ContinuousLyricsPolicy.SegmentRole.PREV) {
+            } else if (relativeIndex == -1) {
                 iface.getMethod("skipToPreviousItem").invoke(controller);
                 skipped = true;
-            } else if (seg.role == ContinuousLyricsPolicy.SegmentRole.NEXT) {
+            } else if (relativeIndex == 1) {
                 iface.getMethod("skipToNextItem").invoke(controller);
                 skipped = true;
             } else {
@@ -2137,69 +2397,6 @@ public final class ContinuousLyrics {
         } catch (Throwable t) {
             Log.w(TAG, "controllerCrossTrackSeek failed", t);
             return false;
-        }
-    }
-
-    private static Object findFragmentForAdapter(Object adapter, Object songPtr) {
-        List<Object> keys;
-        synchronized (SESSIONS) {
-            keys = new ArrayList<>(SESSIONS.keySet());
-        }
-        for (Object frag : keys) {
-            if (frag == null) continue;
-            try {
-                if (getFragmentAdapter(frag) == adapter) return frag;
-                if (songPtr != null && getFragmentSongInfoPtr(frag) == songPtr) return frag;
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
-    }
-
-    private static void applyProactiveTrackSwitch(
-            Object fragment, ContinuousLyricsPolicy.TrackSegmentSpan seg) {
-        if (fragment == null || seg == null) return;
-        try {
-            FragmentSession session = SESSIONS.get(fragment);
-            if (session == null || session.curTrack == null) return;
-            TrackInfo oldCur = session.curTrack;
-            if (oldCur.adamId == seg.adamId) return;
-
-            TrackInfo target = null;
-            if (seg.role == ContinuousLyricsPolicy.SegmentRole.PREV && session.prevTrack != null
-                    && session.prevTrack.adamId == seg.adamId) {
-                target = session.prevTrack;
-            } else if (seg.role == ContinuousLyricsPolicy.SegmentRole.NEXT && session.nextTrack != null
-                    && session.nextTrack.adamId == seg.adamId) {
-                target = session.nextTrack;
-            }
-            if (target == null || target.ttml == null) {
-                String cached = TTML_CACHE.get(seg.adamId);
-                if (cached != null) {
-                    target = new TrackInfo(seg.adamId, seg.queueId, seg.timelineIndex, seg.durationMs,
-                            cached, "", oldCur.script, true, null);
-                }
-            }
-            if (target == null || target.ttml == null) return;
-
-            if (seg.role == ContinuousLyricsPolicy.SegmentRole.PREV) {
-                session.prevTrack = null;
-                session.curTrack = target;
-                session.nextTrack = oldCur.ttml != null ? oldCur : null;
-            } else {
-                session.prevTrack = oldCur;
-                session.curTrack = target;
-                session.nextTrack = null;
-            }
-            session.pendingNextAdamId = -1L;
-            int token = ++session.prefetchToken;
-            rebuildAndAttachMerged(fragment, session, token);
-            triggerProcessEvents(fragment);
-            final Object frag = fragment;
-            MAIN.postDelayed(() -> triggerProcessEvents(frag), 300);
-            MAIN.postDelayed(() -> triggerProcessEvents(frag), 800);
-        } catch (Throwable t) {
-            Log.w(TAG, "applyProactiveTrackSwitch failed", t);
         }
     }
 
@@ -2227,18 +2424,6 @@ public final class ContinuousLyrics {
             return parseLongSafe(asString(callNoArgs(item, "getId")), -1L);
         } catch (Throwable ignored) {
             return -1L;
-        }
-    }
-
-    private static void clearStaleLyricsAdapter(Object fragment) {
-        try {
-            if (getFragmentRecyclerView(fragment) == null) return;
-            Method b2 = findMethod(fragment.getClass(), "B2", getSongInfoPtrClass(), boolean.class);
-            if (b2 != null) {
-                b2.invoke(fragment, null, false);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "clearStaleLyricsAdapter failed", t);
         }
     }
 

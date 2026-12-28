@@ -38,6 +38,69 @@ public final class ContinuousLyricsPolicy {
 
     private ContinuousLyricsPolicy() {}
 
+    static final class SingerLine {
+        final String agent;
+        final String type;
+        final boolean rtl;
+
+        SingerLine(String agent, String type, boolean rtl) {
+            this.agent = agent;
+            this.type = type;
+            this.rtl = rtl;
+        }
+    }
+
+    static int[] standaloneAlignment(List<SingerLine> lines) {
+        int[] alignments = new int[lines.size()];
+        int previous = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            SingerLine line = lines.get(i);
+            int side = 1;
+            if (!line.agent.isEmpty()) {
+                if (previous < 0) {
+                    if ("Person".equals(line.type)) side = 5;
+                    if ("Other".equals(line.type)) side = 6;
+                } else if (!"Group".equals(line.type)) {
+                    int previousSide = alignments[previous];
+                    // Native q0 recurses through neutral rows, retaining the new agent
+                    // but comparing direction at the first non-neutral boundary.
+                    side = line.agent.equals(lines.get(previous).agent) ? previousSide
+                            : (previousSide != 5) == (lines.get(previous + 1).rtl == lines.get(previous).rtl)
+                            ? 5 : 6;
+                }
+            }
+            alignments[i] = side;
+            if (side != 1) previous = i;
+        }
+        return alignments;
+    }
+    static final class RowOverlap {
+        final int oldStart;
+        final int newStart;
+        final int count;
+
+        RowOverlap(int oldStart, int newStart, int count) {
+            this.oldStart = oldStart;
+            this.newStart = newStart;
+            this.count = count;
+        }
+    }
+
+    static RowOverlap sharedRows(List<Long> oldRows, List<Long> newRows) {
+        Map<Long, Integer> positions = new HashMap<>();
+        for (int i = 0; i < oldRows.size(); i++) positions.put(oldRows.get(i), i);
+        int last = -2;
+        int run = 0;
+        RowOverlap best = new RowOverlap(0, 0, 0);
+        for (int i = 0; i < newRows.size(); i++) {
+            int previous = positions.getOrDefault(newRows.get(i), -1);
+            run = previous < 0 ? 0 : previous == last + 1 ? run + 1 : 1;
+            if (run > best.count) best = new RowOverlap(previous - run + 1, i - run + 1, run);
+            last = previous;
+        }
+        return best;
+    }
+
     public enum SegmentRole {
         PREV,
         CURRENT,
@@ -140,6 +203,22 @@ public final class ContinuousLyricsPolicy {
             return null;
         }
 
+        public int findOccurrence(long adamId, long queueId) {
+            int found = -1;
+            boolean ambiguous = false;
+            for (int i = 0; i < segments.size(); i++) {
+                TrackSegmentSpan span = segments.get(i);
+                if (span.adamId != adamId) continue;
+                if (queueId != 0L && span.queueId != 0L) {
+                    if (span.queueId == queueId) return i;
+                    continue;
+                }
+                ambiguous |= found != -1;
+                found = i;
+            }
+            return ambiguous ? -1 : found;
+        }
+
         public TrackSegmentSpan findSegmentByAdamId(long adamId) {
             if (adamId <= 0L) return null;
             for (TrackSegmentSpan span : segments) {
@@ -182,6 +261,26 @@ public final class ContinuousLyricsPolicy {
         }
     }
 
+    static boolean rendererReady(MergedLyrics layout, int currentIndex,
+            boolean toWord, Set<Integer> held, java.util.Collection<?> lit) {
+        TrackSegmentSpan current = layout.segments.get(currentIndex);
+        for (Object value : lit) {
+            if (!(value instanceof Integer)) continue;
+            int line = (Integer) value;
+            if (line >= current.firstLineIndex && line <= current.lastLineIndex) return true;
+        }
+        return !toWord && Collections.disjoint(held, lit);
+    }
+
+    static boolean isSyntheticWordLine(MergedLyrics layout, int line) {
+        TrackSegmentSpan segment = layout.findSegmentForLine(line);
+        return segment != null && (line == segment.footerLineIndex || !segment.wordTiming);
+    }
+
+    static long unshiftDeadline(long deadline, long offset) {
+        return deadline <= 0L ? deadline : Math.max(0L, deadline - offset);
+    }
+
     public static long computeNextTrackStartOffsetMs(
             long currentStartOffsetMs, long currentDurationMs, long crossfadeSecondTrackOffsetMs) {
         if (crossfadeSecondTrackOffsetMs > 0L && crossfadeSecondTrackOffsetMs <= currentDurationMs) {
@@ -193,17 +292,21 @@ public final class ContinuousLyricsPolicy {
     public static List<TrackSegmentInput> capRollingWindow(
             TrackSegmentInput prev, TrackSegmentInput current, TrackSegmentInput next) {
         List<TrackSegmentInput> out = new ArrayList<>(3);
-        long curId = current != null ? current.adamId : -1L;
-        if (isUsableNeighbor(prev) && prev.adamId != curId) {
+        if (isUsableNeighbor(prev) && !sameQueueEntry(prev, current)) {
             out.add(prev);
         }
         if (current != null && hasNonEmptyTtml(current.ttml)) {
             out.add(current);
         }
-        if (isUsableNeighbor(next) && next.adamId != curId) {
+        if (isUsableNeighbor(next) && !sameQueueEntry(next, current)) {
             out.add(next);
         }
         return Collections.unmodifiableList(out);
+    }
+
+    private static boolean sameQueueEntry(TrackSegmentInput a, TrackSegmentInput b) {
+        return b != null && a.adamId == b.adamId
+                && (a.queueId == 0L || b.queueId == 0L || a.queueId == b.queueId);
     }
 
     private static boolean isUsableNeighbor(TrackSegmentInput input) {

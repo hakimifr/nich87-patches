@@ -53,6 +53,11 @@ val lyricsContinuousPatch = bytecodePatch(
         hookFragmentTimelineChanged()
         hookFragmentPlaybackPosition()
         hookTimedAdapters()
+        hookSongLocalAlignment()
+        skipSyntheticWordHighlights()
+        guardQueuedLineUpdates()
+        mutableClassDefBy(LYRICS_FRAGMENT).methods.single { it.name == "onDestroyView" }
+            .addInstruction(0, "invoke-static/range {p0 .. p0}, $CONTINUOUS_LYRICS->onDestroyView(Ljava/lang/Object;)V")
     }
 }
 
@@ -357,7 +362,7 @@ private fun BytecodePatchContext.hookTimeProcessorClock() {
         origAccess,
         null,
         null,
-        MutableMethodImplementation(paramRegs + 3),
+        MutableMethodImplementation(paramRegs + 4),
     ).toMutable()
     val lastParam = paramRegs - 1
     wrapper.addInstructions(
@@ -367,9 +372,8 @@ private fun BytecodePatchContext.hookTimeProcessorClock() {
             move-result-wide v0
             add-long p2, p2, v0
             invoke-direct/range {p0 .. p$lastParam}, $TIME_PROCESSOR->$wrappedName($paramSig)J
-            move-result-wide v1
-            move-object/from16 v0, p1
-            invoke-static/range {v0 .. v2}, $CONTINUOUS_LYRICS->unshiftDeadlineMs(Ljava/lang/Object;J)J
+            move-result-wide v2
+            invoke-static {v2, v3, v0, v1}, $CONTINUOUS_LYRICS->unshiftDeadlineMs(JJ)J
             move-result-wide v0
             return-wide v0
         """,
@@ -753,6 +757,139 @@ private fun BytecodePatchContext.hookTimedAdapters() {
             lineIdxCallIdx + 2,
             "invoke-static {v$lineIdxReg}, $CONTINUOUS_LYRICS->rememberClickedLineIndex(I)V",
         )
+    }
+}
+
+private fun BytecodePatchContext.skipSyntheticWordHighlights() {
+    val method = mutableClassDefBy(LYRICS_VM).methods.single {
+        it.name == "notifyWordHighlight" && it.parameterTypes == listOf("I", "I", "I", "Z") && it.returnType == "V"
+    }
+    check(checkNotNull(method.implementation).registerCount > 5)
+    method.addInstructions(0, """
+        invoke-static/range {p0 .. p1}, $CONTINUOUS_LYRICS->isSyntheticWordHighlight(Ljava/lang/Object;I)Z
+        move-result v0
+        if-eqz v0, :voidhack_native_word
+        return-void
+        :voidhack_native_word
+        nop
+    """)
+}
+
+private fun BytecodePatchContext.guardQueuedLineUpdates() {
+    val callbackType = "Lcom/apple/android/music/player/fragment/j;"
+    val runnableType = "Lcom/apple/android/music/player/fragment/j\$a;"
+    val lineListenerType = LYRICS_FRAGMENT.removeSuffix(";") + "\$f;"
+    val callback = mutableClassDefBy(callbackType)
+    val ctor = callback.methods.single {
+        it.name == "<init>" && it.parameterTypes ==
+            listOf(lineListenerType, "Ljava/util/ArrayList;", "Ljava/lang/Long;", "Ljava/lang/Long;")
+    }
+    val exit = ctor.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+    check(exit > 0) { "Missing lyric line dispatcher constructor exit" }
+    ctor.addInstruction(exit,
+        "invoke-static/range {p0 .. p1}, $CONTINUOUS_LYRICS->rememberLineDispatch(Ljava/lang/Object;Ljava/lang/Object;)V")
+
+    val runnable = mutableClassDefBy(runnableType)
+    val owner = runnable.fields.single { it.type == callbackType }
+    val method = runnable.methods.single { it.name == "run" && it.parameterTypes.isEmpty() }
+    check(method.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref?.parameterTypes == listOf("Ljava/util/List;", "I", "[Landroid/util/Pair;")
+    }) { "Missing lyric line dispatch in $runnableType" }
+    method.addInstructions(0, """
+        iget-object v0, p0, $owner
+        invoke-static {v0}, $CONTINUOUS_LYRICS->isCurrentLineDispatch(Ljava/lang/Object;)Z
+        move-result v0
+        if-nez v0, :voidhack_current_dispatch
+        return-void
+        :voidhack_current_dispatch
+        nop
+    """)
+}
+private fun BytecodePatchContext.hookSongLocalAlignment() {
+    val karaoke = mutableClassDefBy(InlinePronunciation.classDef.type)
+    val rows = karaoke.fields.single { it.name == "d0" && it.type == "Landroid/util/SparseArray;" }
+    val persons = karaoke.fields.single { it.name == "e0" && it.type == "I" }
+    val holder = lyricsViewHolderType()
+    val flex = "Lcom/apple/android/music/common/views/FullWidthAlphaGradientFlexboxLayout;"
+    val wordVector = "Lcom/apple/android/music/ttml/javanative/model/LyricsWordVector;"
+    val bindings = listOf(
+        Triple(listOf(holder, "I"), 2, true),
+        Triple(listOf(holder, "I", "Ljava/util/List;"), 2, true),
+        Triple(listOf("I", flex), 1, false),
+        Triple(listOf("I", "Le7c;"), 1, false),
+        Triple(listOf("Landroid/content/res/Resources;", "I"), 2, false),
+        Triple(listOf(wordVector, "Landroid/util/ArrayMap;", flex, "I", "I", "Z", "Z"), 5, false),
+    )
+    val bound = bindings.map { (params, lineParam, position) ->
+        val method = karaoke.methods.single {
+            it.parameterTypes == params
+        }
+        Triple(method, lineParam, position)
+    } + Triple(karaoke.methods.single { it.name == "h0" && it.parameterTypes == listOf("I") }, 1, true)
+
+    val hasDuet = karaoke.methods.single {
+        it.parameterTypes.isEmpty() && it.returnType == "Z" &&
+            it.instructions.any { insn -> (insn as? ReferenceInstruction)?.reference == rows }
+    }
+    for (method in bound.map { it.first } + hasDuet) {
+        method.instructions.withIndex().filter { (_, insn) ->
+            insn.opcode in setOf(Opcode.IGET_OBJECT, Opcode.IGET) &&
+                (insn as? ReferenceInstruction)?.reference in setOf(rows, persons)
+        }.asReversed().forEach { (index, insn) ->
+            val reg = (insn as TwoRegisterInstruction).registerA
+            val read = if ((insn as ReferenceInstruction).reference == rows) {
+                "scopedDuetRows(Landroid/util/SparseArray;)Landroid/util/SparseArray;" to "move-result-object"
+            } else {
+                "scopedPersonCount(I)I" to "move-result"
+            }
+            method.addInstructions(index + 1, """
+                invoke-static {v$reg}, $CONTINUOUS_LYRICS->${read.first}
+                ${read.second} v$reg
+            """)
+        }
+    }
+
+    for ((method, line, position) in bound) {
+        val name = method.name
+        val orig = "voidhackAlignment_$name"
+        val flags = method.accessFlags
+        method.name = orig
+        method.accessFlags = AccessFlags.PRIVATE.value or AccessFlags.FINAL.value
+        val result = method.returnType
+        val parameterCount = method.parameterTypes.size
+        val impl = MutableMethodImplementation(parameterCount + 5)
+        val wrapper = ImmutableMethod(
+            karaoke.type, name, method.parameters, result, flags, null, null, impl,
+        ).toMutable()
+        val moveResult = when {
+            result == "V" -> ""
+            result.startsWith("L") -> "move-result-object v1"
+            else -> "move-result v1"
+        }
+        val returnResult = when {
+            result == "V" -> "return-void"
+            result.startsWith("L") -> "return-object v1"
+            else -> "return v1"
+        }
+        wrapper.addInstructions(0, """
+            move-object/from16 v0, p0
+            move/from16 v1, p$line
+            const/4 v2, ${if (position) 1 else 0}
+            invoke-static {v0, v1, v2}, $CONTINUOUS_LYRICS->enterAlignment(Ljava/lang/Object;IZ)Ljava/lang/Object;
+            move-result-object v0
+            invoke-direct/range {p0 .. p$parameterCount}, ${karaoke.type}->$orig(${method.parameterTypes.joinToString("")})$result
+            $moveResult
+            invoke-static {v0}, $CONTINUOUS_LYRICS->leaveAlignment(Ljava/lang/Object;)V
+            $returnResult
+            move-exception v2
+            invoke-static {v0}, $CONTINUOUS_LYRICS->leaveAlignment(Ljava/lang/Object;)V
+            throw v2
+        """)
+        val code = checkNotNull(wrapper.implementation)
+        val cleanup = code.instructions.size - 3
+        code.addCatch(code.newLabelForIndex(5), code.newLabelForIndex(cleanup - 2), code.newLabelForIndex(cleanup))
+        karaoke.methods.add(wrapper)
     }
 }
 

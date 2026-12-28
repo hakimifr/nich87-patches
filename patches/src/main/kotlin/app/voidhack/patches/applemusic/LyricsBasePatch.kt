@@ -186,7 +186,7 @@ internal val lyricsBasePatch = bytecodePatch {
             )
         }
 
-        // 4. Rename-and-wrap PlayerLyricsViewFragment.w2(SongInfoPtr)V to notify active song & rendered callbacks.
+        // 4. Wrap the fragment render so an already-attached document can survive a duplicate result.
         val lyricsClass = LyricsFragmentRender.classDef
         val renderMethod = LyricsFragmentRender.method
         val origRenderName = renderMethod.name
@@ -206,9 +206,15 @@ internal val lyricsBasePatch = bytecodePatch {
         renderWrapper.addInstructions(
             0,
             """
+                invoke-static {p0, p1}, Lapp/voidhack/extension/applemusic/lyrics/ContinuousLyrics;->keepAttachedLyrics(Ljava/lang/Object;Ljava/lang/Object;)Z
+                move-result v0
+                if-nez v0, :voidhack_attached
                 invoke-static {p1}, $LYRICS_INTERLUDES->setActiveSong(Ljava/lang/Object;)V
                 invoke-virtual {p0, p1}, $LYRICS_FRAGMENT->$nativeRenderName($SONG_INFO_PTR)V
                 invoke-static {p0, p1}, $LYRICS_CONTROLLER->onLyricsRendered(Ljava/lang/Object;Ljava/lang/Object;)V
+                return-void
+                :voidhack_attached
+                invoke-static {p0, p1}, $LYRICS_CONTROLLER->onAttachedLyricsRetained(Ljava/lang/Object;Ljava/lang/Object;)V
                 return-void
             """,
         )
