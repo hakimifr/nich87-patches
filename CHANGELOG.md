@@ -1,3 +1,9 @@
+## [1.15.0-dev.22](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.21...v1.15.0-dev.22) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* stabilize continuous lyrics track handoffs ([7491c0e](https://github.com/hakimifr/nich87-patches/commit/7491c0ed9ddebe896748ee36f1a62f3a2eb5d96d))
+
 ## [1.15.0-dev.21](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.20...v1.15.0-dev.21) (2026-12-27)
 
 ### 🐛 Bug Fixes
