@@ -1,3 +1,171 @@
+## [1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.22...v1.15.0-dev.23) (2026-12-28)
+
+### 🚀 Updated App Support
+
+* refresh Apple Music patch bundle ([c05500b](https://github.com/hakimifr/nich87-patches/commit/c05500b336b0f7fd2ea63d5f77641114d0a2ba38))
+
+## [1.15.0-dev.22](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.21...v1.15.0-dev.22) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* stabilize continuous lyrics track handoffs ([7491c0e](https://github.com/hakimifr/nich87-patches/commit/7491c0ed9ddebe896748ee36f1a62f3a2eb5d96d))
+
+## [1.15.0-dev.21](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.20...v1.15.0-dev.21) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* preserve word and line lyric timing across track handoffs ([ccc5821](https://github.com/hakimifr/nich87-patches/commit/ccc5821cf43f5541064b5316f27b5f8c183e81f1))
+
+## [1.15.0-dev.20](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.19...v1.15.0-dev.20) (2026-12-27)
+
+### ✨ New Features
+
+* add continuous lyrics across tracks ([daec1db](https://github.com/hakimifr/nich87-patches/commit/daec1dbcf7ab3704a080797fc4b1b21af1fc91a4))
+
+## [1.15.0-dev.19](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.18...v1.15.0-dev.19) (2026-12-27)
+
+### ✨ New Features
+
+* splice Dolby Atmos MP4 edit-list overlap at track boundaries ([d7c2322](https://github.com/hakimifr/nich87-patches/commit/d7c23228aea8854121edc0728be659ece5160c0b))
+
+## [1.15.0-dev.18](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.17...v1.15.0-dev.18) (2026-12-26)
+
+### ✨ New Features
+
+* add Atmos gapless keep codec patch ([a687b5e](https://github.com/hakimifr/nich87-patches/commit/a687b5ebec57893d975966bfb0ea5b03bfbb3df1))
+
+## [1.15.0-dev.17](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.16...v1.15.0-dev.17) (2026-12-26)
+
+### ✨ New Features
+
+* apply karaoke emphasis and brighter fill to background lyrics ([f2bfeb9](https://github.com/hakimifr/nich87-patches/commit/f2bfeb9cec240d4b9d52e8e0a2ad69c497c20874))
+
+## [1.15.0-dev.16](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.15...v1.15.0-dev.16) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* call voidhackDropLongWordLift before p0 is clobbered in kka$g.onAnimationStart ([427fb9d](https://github.com/hakimifr/nich87-patches/commit/427fb9d66f5622e7b6999aa429b812dc3345f8f5))
+
+## [1.15.0-dev.15](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.14...v1.15.0-dev.15) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* drop long-word lift back to baseline on settle and preserve native glow radius ([1b64ebb](https://github.com/hakimifr/nich87-patches/commit/1b64ebb6b45f9c56bd49d876e7ff641bcd94a575))
+
+## [1.15.0-dev.14](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.13...v1.15.0-dev.14) (2026-12-26)
+
+### ✨ New Features
+
+* expose NPU (NNAPI) and GPU (WebGPU) backend options for vocal separation ([09d3f99](https://github.com/hakimifr/nich87-patches/commit/09d3f99e71908f515d126bc556accac3f6311aeb))
+
+## [1.15.0-dev.13](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.12...v1.15.0-dev.13) (2026-12-26)
+
+### ✨ New Features
+
+* add patch to prevent early line cutoff before interlude dots ([fdfffa6](https://github.com/hakimifr/nich87-patches/commit/fdfffa63f38fb3ad26451ab3d4e52e0184ef449b))
+
+## [1.15.0-dev.12](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.11...v1.15.0-dev.12) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* add voidhackWordHighlights to instanceFields in LandscapeLyricsPreview ([5539c00](https://github.com/hakimifr/nich87-patches/commit/5539c0044d0d82ab353dc20358bb6d3f4e2d9bb8))
+
+## [1.15.0-dev.11](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.10...v1.15.0-dev.11) (2026-12-26)
+
+### ✨ New Features
+
+* add karaoke gradient feather width slider ([db9cfbc](https://github.com/hakimifr/nich87-patches/commit/db9cfbc0cce2fa7de2b5a7fff7347ae5c66ca516))
+
+## [1.15.0-dev.10](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.9...v1.15.0-dev.10) (2026-12-26)
+
+### ✨ New Features
+
+* add karaoke feather boldening and long-word glow and lift sliders ([ba8ee4c](https://github.com/hakimifr/nich87-patches/commit/ba8ee4c577986def32dc9846f560298c0b993440))
+
+### 🐛 Bug Fixes
+
+* preserve controls-visible bottom fade when unfocused lyrics blur is enabled ([736e7a8](https://github.com/hakimifr/nich87-patches/commit/736e7a8deb536995916fe47b2151a5d210305fe2))
+
+## [1.15.0-dev.9](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.8...v1.15.0-dev.9) (2026-12-26)
+
+### ✨ New Features
+
+* add lyrics scroll speed slider with slower default and softer spring ([4f1e22f](https://github.com/hakimifr/nich87-patches/commit/4f1e22fdb95dc80c98427eafe1cbce505a4c2d6c))
+* slow down default lyrics stagger and add stagger and spring sliders ([6feb849](https://github.com/hakimifr/nich87-patches/commit/6feb849d55b1f3f45192542140f411c1c52d6a8d))
+
+### 🐛 Bug Fixes
+
+* disable bottom lyrics fade overlay when unfocused blur is enabled ([0208abb](https://github.com/hakimifr/nich87-patches/commit/0208abb1ae5cef53bb48939e1f4dc5c0baac42f7))
+
+## [1.15.0-dev.8](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.7...v1.15.0-dev.8) (2026-12-26)
+
+### ✨ New Features
+
+* add staggered lyrics animation with subtle bounce ([caaeef4](https://github.com/hakimifr/nich87-patches/commit/caaeef42c334449dd1a7f61930ef551699d5a8a5))
+
+### 🐛 Bug Fixes
+
+* apply TTML spatial lyricOffset for binaural playback ([b2f3880](https://github.com/hakimifr/nich87-patches/commit/b2f388040e8b35c346f682fee64bab178774cc37))
+
+## [1.15.0-dev.1](https://github.com/hakimifr/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-26)
+
+### ✨ New Features
+
+* add app quality cap and output sample-rate limit to playback quality switch ([b3be016](https://github.com/hakimifr/nich87-patches/commit/b3be016325e3b11f66b2ed46ab4ba862a26f9c36)), closes [#85](https://github.com/hakimifr/nich87-patches/issues/85)
+* add keep playing after closing patch for Apple Music ([34ba52b](https://github.com/hakimifr/nich87-patches/commit/34ba52bafe15fee0a87e8769692f691f982a027a))
+* add lightweight swipe motion to Now Playing track gestures ([a074ae4](https://github.com/hakimifr/nich87-patches/commit/a074ae437434c37fbc352a2cbe5a30e02af2a379))
+* add Now Playing swipe gestures for tracks, lyrics, and queue ([0cef9bf](https://github.com/hakimifr/nich87-patches/commit/0cef9bf1f0f67f507dc929c29b16bf066a027d9f)), closes [#77](https://github.com/hakimifr/nich87-patches/issues/77)
+* add predictive back gesture support for Apple Music ([5e6e56e](https://github.com/hakimifr/nich87-patches/commit/5e6e56e46ec77c3a0c94d999fa6ddd00b3b9f38c))
+* add song tempo and key display on Now Playing ([a1d0976](https://github.com/hakimifr/nich87-patches/commit/a1d09769c76b5f47d03cd4e82ac40bde9b5136d8))
+* add staggered lyrics animation with subtle bounce ([caaeef4](https://github.com/hakimifr/nich87-patches/commit/caaeef42c334449dd1a7f61930ef551699d5a8a5))
+* animate Back button, toolbar arrows, and Settings pages in predictive back ([3e07d93](https://github.com/hakimifr/nich87-patches/commit/3e07d9347baab77eea94d42b62ab9e98ed20d8a0))
+
+### 🐛 Bug Fixes
+
+* apply TTML spatial lyricOffset for binaural playback ([b2f3880](https://github.com/hakimifr/nich87-patches/commit/b2f388040e8b35c346f682fee64bab178774cc37))
+
+## [1.15.0-dev.7](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.6...v1.15.0-dev.7) (2026-12-26)
+
+### ✨ New Features
+
+* add lightweight swipe motion to Now Playing track gestures ([a074ae4](https://github.com/Nich87/nich87-patches/commit/a074ae437434c37fbc352a2cbe5a30e02af2a379))
+
+## [1.15.0-dev.6](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.5...v1.15.0-dev.6) (2026-12-26)
+
+### ✨ New Features
+
+* animate Back button, toolbar arrows, and Settings pages in predictive back ([3e07d93](https://github.com/Nich87/nich87-patches/commit/3e07d9347baab77eea94d42b62ab9e98ed20d8a0))
+
+## [1.15.0-dev.5](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.4...v1.15.0-dev.5) (2026-12-26)
+
+### ✨ New Features
+
+* add app quality cap and output sample-rate limit to playback quality switch ([b3be016](https://github.com/Nich87/nich87-patches/commit/b3be016325e3b11f66b2ed46ab4ba862a26f9c36)), closes [#85](https://github.com/Nich87/nich87-patches/issues/85)
+
+## [1.15.0-dev.4](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.3...v1.15.0-dev.4) (2026-12-26)
+
+### ✨ New Features
+
+* add keep playing after closing patch for Apple Music ([34ba52b](https://github.com/Nich87/nich87-patches/commit/34ba52bafe15fee0a87e8769692f691f982a027a))
+
+## [1.15.0-dev.3](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.2...v1.15.0-dev.3) (2026-12-26)
+
+### ✨ New Features
+
+* add predictive back gesture support for Apple Music ([5e6e56e](https://github.com/Nich87/nich87-patches/commit/5e6e56e46ec77c3a0c94d999fa6ddd00b3b9f38c))
+
+## [1.15.0-dev.2](https://github.com/Nich87/nich87-patches/compare/v1.15.0-dev.1...v1.15.0-dev.2) (2026-12-26)
+
+### ✨ New Features
+
+* add Now Playing swipe gestures for tracks, lyrics, and queue ([0cef9bf](https://github.com/Nich87/nich87-patches/commit/0cef9bf1f0f67f507dc929c29b16bf066a027d9f)), closes [#77](https://github.com/Nich87/nich87-patches/issues/77)
+
+## [1.15.0-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-26)
+
+### ✨ New Features
+
+* add song tempo and key display on Now Playing ([a1d0976](https://github.com/Nich87/nich87-patches/commit/a1d09769c76b5f47d03cd4e82ac40bde9b5136d8))
+
 ## [1.14.0](https://github.com/Nich87/nich87-patches/compare/v1.13.0...v1.14.0) (2026-12-25)
 
 ### ✨ New Features

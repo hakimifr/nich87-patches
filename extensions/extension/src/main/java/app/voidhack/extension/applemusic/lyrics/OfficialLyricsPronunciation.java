@@ -18,6 +18,10 @@ public final class OfficialLyricsPronunciation {
         if (ttml != null && song != null) ORIGINALS.put(song, ttml);
     }
 
+    public static String getOriginalTtml(Object song) {
+        return song == null ? null : ORIGINALS.get(song);
+    }
+
     static Object prepare(Context context, LrclibModels.TrackQuery query, Object original, String script) {
         String ttml = ORIGINALS.get(original);
         if (ttml == null || query == null) return original;

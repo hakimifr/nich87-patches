@@ -30,6 +30,14 @@ public final class LyricsFeatures {
         return false;
     }
 
+    public static boolean lineStagger() {
+        return false;
+    }
+
+    public static boolean karaokeEffects() {
+        return false;
+    }
+
     public static boolean keepControlsVisible() {
         return false;
     }

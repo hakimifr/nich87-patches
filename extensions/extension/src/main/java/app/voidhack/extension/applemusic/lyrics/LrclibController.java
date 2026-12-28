@@ -545,9 +545,17 @@ public final class LrclibController {
     }
 
     public static void onLyricsRendered(Object fragment, Object songInfoPtr) {
+        onLyricsRendered(fragment, songInfoPtr, false);
+    }
+
+    public static void onAttachedLyricsRetained(Object fragment, Object songInfoPtr) {
+        onLyricsRendered(fragment, songInfoPtr, true);
+    }
+
+    private static void onLyricsRendered(Object fragment, Object songInfoPtr, boolean retained) {
         if (fragment == null) return;
         LyricsLineEditor.bind(fragment, songInfoPtr);
-        LyricsScrollSync.onLyricsRendered(fragment, songInfoPtr);
+        if (!retained) LyricsScrollSync.onLyricsRendered(fragment, songInfoPtr);
         Object mb = LrclibReflection.getMediaBrowser(fragment);
         if (mb != null) lastMediaBrowser = new WeakReference<>(mb);
         Activity act = LrclibReflection.getActivity(fragment);
@@ -568,6 +576,7 @@ public final class LrclibController {
                 refreshAllBadgesNow();
             });
         }
+        if (!retained) ContinuousLyrics.onLyricsRendered(fragment, songInfoPtr);
     }
 
     public static boolean onEditTimedLyric(Object fragment, View anchor, Object nativeLine, Runnable share) {
@@ -711,7 +720,8 @@ public final class LrclibController {
         boolean hasBlur = LyricsFeatures.blur() && LyricsBlur.isSupported();
         boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
-        if (hasBlur || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
+        if (hasBlur || LyricsFeatures.lineStagger() || LyricsFeatures.karaokeEffects()
+                || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
                 || hasSizeSlider || enabledCount > 1) {
             return LrclibStrings.text(context, "settings_entry_lyrics");
         }

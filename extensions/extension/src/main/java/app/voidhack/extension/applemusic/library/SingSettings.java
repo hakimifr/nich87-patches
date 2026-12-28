@@ -11,7 +11,7 @@ import java.util.List;
 
 final class SingSettings {
     private static final String CPU_THREADS = "cpu_threads";
-    private static final List<Integer> MODES = Arrays.asList(0, -1, 1, 2, 3, 4);
+    private static final List<Integer> MODES = Arrays.asList(0, -1, -2, -3, 1, 2, 3, 4);
 
     private SingSettings() {}
 
@@ -24,6 +24,7 @@ final class SingSettings {
         int selected = MODES.indexOf(preferences.getInt(CPU_THREADS, 0));
         List<String> labels = Arrays.asList(
                 text(activity, "automatic"), text(activity, "adaptive"),
+                text(activity, "npu"), text(activity, "gpu"),
                 text(activity, "fixed_1"), text(activity, "fixed_2"),
                 text(activity, "fixed_3"), text(activity, "fixed_4"));
         new ChoiceSettingsPage(activity, title(activity), PatchSettings.backLabel(activity),

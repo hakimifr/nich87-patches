@@ -45,6 +45,7 @@ val lyricsBlurPatch = bytecodePatch(
         val holderType = lyricsViewHolderType()
         enableLyricsFeature("blur")
         optimizeKaraokeMask()
+        disableHiddenControlsBottomFadeWhenBlurred()
 
         val karaoke = InlinePronunciation.classDef
         val timedBase = mutableClassDefBy(checkNotNull(karaoke.superclass))
@@ -218,6 +219,52 @@ val lyricsBlurPatch = bytecodePatch(
             0, "invoke-static/range {p1 .. p2}, $HOOK->onScrollState(${GROUP}I)V",
         )
     }
+}
+
+private fun BytecodePatchContext.disableHiddenControlsBottomFadeWhenBlurred() {
+    val fragment = mutableClassDefBy(LYRICS_FRAGMENT)
+    val fadeLayoutType = "Lcom/apple/android/music/common/views/AlphaGradientFrameLayout;"
+    val layoutFadeMethod = fragment.methods.single { method ->
+        method.parameterTypes.isEmpty() && method.returnType == "Z" &&
+            method.implementation?.instructions?.any { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                ref?.definingClass == fadeLayoutType && ref.parameterTypes == listOf("[I", "[F") && ref.returnType == "V"
+            } == true
+    }
+    val bottomFadeFields = layoutFadeMethod.instructions
+        .filter { it.opcode == Opcode.IPUT_OBJECT }
+        .map { (it as ReferenceInstruction).reference as FieldReference }
+        .filter { it.definingClass == LYRICS_FRAGMENT && it.type == "[I" }
+    check(bottomFadeFields.size == 2) {
+        "Expected 2 bottom fade int[] fields in $LYRICS_FRAGMENT, found ${bottomFadeFields.size}"
+    }
+    val hiddenFadeField = bottomFadeFields[1]
+
+    var hookedReads = 0
+    classDefForEach { clazz ->
+        if (!clazz.type.startsWith(LYRICS_FRAGMENT.dropLast(1) + "$")) return@classDefForEach
+        if (!clazz.interfaces.contains("Landroid/animation/ValueAnimator\$AnimatorUpdateListener;")) return@classDefForEach
+        val mutable = mutableClassDefBy(clazz.type)
+        val onUpdate = mutable.methods.single {
+            it.name == "onAnimationUpdate" && it.parameterTypes == listOf("Landroid/animation/ValueAnimator;")
+        }
+        val insns = onUpdate.instructions.toList()
+        for (idx in insns.indices.reversed()) {
+            val insn = insns[idx]
+            if (insn.opcode != Opcode.IGET_OBJECT) continue
+            if ((insn as ReferenceInstruction).reference != hiddenFadeField) continue
+            val destReg = (insn as TwoRegisterInstruction).registerA
+            onUpdate.addInstructions(
+                idx + 1,
+                """
+                    invoke-static {v$destReg}, $HOOK->hiddenControlsBottomFade([I)[I
+                    move-result-object v$destReg
+                """,
+            )
+            hookedReads++
+        }
+    }
+    check(hookedReads > 0) { "Could not locate hidden-controls bottom fade read in $LYRICS_FRAGMENT AnimatorUpdateListener" }
 }
 
 private fun BytecodePatchContext.optimizeKaraokeMask() {

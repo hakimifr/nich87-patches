@@ -16,6 +16,8 @@ import java.util.Properties;
 final class SingBackendPolicy {
     static final int AUTOMATIC = 0;
     static final int ADAPTIVE = -1;
+    static final int PREFER_NPU = -2;
+    static final int PREFER_GPU = -3;
     static final int POLICY_VERSION = 3;
     static final long SMOOTH_WALL_BUDGET_MS = 2_000L;
     // A 4.92 s stride leaves room to trade some inference latency for fewer runnable
@@ -326,7 +328,7 @@ final class SingBackendPolicy {
     }
 
     static int threadMode(int value) {
-        return value >= ADAPTIVE && value <= 4 ? value : AUTOMATIC;
+        return value >= PREFER_GPU && value <= 4 ? value : AUTOMATIC;
     }
 
     static Backend cpuBackend(int threads, int cores) {
@@ -340,6 +342,8 @@ final class SingBackendPolicy {
 
     static Backend initialBackend(int mode, Backend automatic, int cores) {
         if (mode == AUTOMATIC) return automatic;
+        if (mode == PREFER_NPU) return Backend.NNAPI_NPU;
+        if (mode == PREFER_GPU) return Backend.WEBGPU_GPU;
         if (mode == ADAPTIVE) {
             // Reuse a calibrated CPU pool when available. Never start adaptive mode on a GPU.
             if (automatic != null && !automatic.isHardwareAccelerator()) {

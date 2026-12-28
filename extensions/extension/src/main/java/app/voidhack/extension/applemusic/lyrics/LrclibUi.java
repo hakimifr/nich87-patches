@@ -38,11 +38,13 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.tablet.TabletLyricTextView;
+import app.voidhack.extension.applemusic.predictiveback.PredictiveBack;
 
 import app.voidhack.extension.applemusic.appearance.MaterialYouAccent;
 
@@ -371,7 +373,7 @@ final class LrclibUi {
                 page.dismiss();
             });
             utilCard.addView(page.separator(), page.sepParams());
-            String openSettingsKey = LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
+            String openSettingsKey = LyricsFeatures.lineStagger() || LyricsFeatures.karaokeEffects() || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
                     || (LyricsFeatures.localLyrics() && LyricsFeatures.lrclib())
                     ? "open_settings_lyrics"
                     : (LyricsFeatures.localLyrics() ? "open_settings_local" : "open_settings");
@@ -1115,12 +1117,14 @@ final class LrclibUi {
         final boolean hasPron = LyricsFeatures.pronunciation();
         final boolean hasEditor = LyricsFeatures.editor();
         final boolean hasBlur = LyricsFeatures.blur() && LyricsBlur.isSupported();
+        final boolean hasLineStagger = LyricsFeatures.lineStagger();
+        final boolean hasKaraokeEffects = LyricsFeatures.karaokeEffects();
         final boolean hasKeepControlsVisible = LyricsFeatures.keepControlsVisible();
         final boolean hasFrameRateLimit = LyricsFeatures.frameRateLimit();
         final boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         String titleKey;
-        if (hasBlur || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
+        if (hasBlur || hasLineStagger || hasKaraokeEffects || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
             titleKey = "settings_title_lyrics";
         } else if (hasLrclib) {
             titleKey = "settings_title";
@@ -1155,6 +1159,153 @@ final class LrclibUi {
                         checked -> LyricsBlur.setEnabled(activity, checked)
                 );
                 content.addView(blurCard, page.cardParams());
+            }
+
+            if (hasLineStagger) {
+                LinearLayout staggerCard = page.card();
+                boolean staggerEnabled = LyricsLineStagger.isEnabled(activity);
+                page.addSwitchRow(
+                        staggerCard,
+                        LrclibStrings.text(activity, "staggered_lyrics_animation"),
+                        LrclibStrings.text(activity, "staggered_lyrics_animation_summary"),
+                        staggerEnabled,
+                        checked -> {
+                            LyricsLineStagger.setEnabled(activity, checked);
+                            rebuild[0].run();
+                        }
+                );
+                if (staggerEnabled) {
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_delay"),
+                            LyricsLineStaggerPolicy.MIN_STEP_MS,
+                            LyricsLineStaggerPolicy.MAX_STEP_MS,
+                            LyricsLineStaggerPolicy.STEP_INCREMENT_MS,
+                            LyricsLineStagger.getStepMs(activity),
+                            v -> LrclibStrings.text(activity, "stagger_delay_value", v),
+                            v -> LyricsLineStagger.setStepMs(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_scroll_speed"),
+                            LyricsLineStaggerPolicy.MIN_SCROLL_SPEED_PERCENT,
+                            LyricsLineStaggerPolicy.MAX_SCROLL_SPEED_PERCENT,
+                            LyricsLineStaggerPolicy.SCROLL_SPEED_INCREMENT_PERCENT,
+                            LyricsLineStagger.getScrollSpeedPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsLineStagger.setScrollSpeedPercent(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_spring_bounce"),
+                            LyricsLineStaggerPolicy.MIN_BOUNCE_PERCENT,
+                            LyricsLineStaggerPolicy.MAX_BOUNCE_PERCENT,
+                            LyricsLineStaggerPolicy.BOUNCE_INCREMENT_PERCENT,
+                            LyricsLineStagger.getBouncePercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsLineStagger.setBouncePercent(activity, v)
+                    );
+                    staggerCard.addView(page.separator(), page.sepParams());
+                    page.addActionRow(
+                            staggerCard,
+                            LrclibStrings.text(activity, "stagger_reset_defaults"),
+                            page.accent,
+                            () -> {
+                                LyricsLineStagger.resetDefaults(activity);
+                                rebuild[0].run();
+                            }
+                    );
+                }
+                content.addView(staggerCard, page.cardParams());
+            }
+
+            if (hasKaraokeEffects) {
+                LinearLayout karaokeCard = page.card();
+                boolean karaokeEnabled = LyricsKaraokeEffects.isEnabled(activity);
+                page.addSwitchRow(
+                        karaokeCard,
+                        LrclibStrings.text(activity, "karaoke_effects"),
+                        LrclibStrings.text(activity, "karaoke_effects_summary"),
+                        karaokeEnabled,
+                        checked -> {
+                            LyricsKaraokeEffects.setEnabled(activity, checked);
+                            rebuild[0].run();
+                        }
+                );
+                if (karaokeEnabled) {
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_feather_width"),
+                            LyricsKaraokeEffectsPolicy.MIN_FEATHER_WIDTH_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_FEATHER_WIDTH_PERCENT,
+                            LyricsKaraokeEffectsPolicy.FEATHER_WIDTH_STEP,
+                            LyricsKaraokeEffects.getFeatherWidthPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setFeatherWidthPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_feather_bold"),
+                            LyricsKaraokeEffectsPolicy.MIN_FEATHER_BOLD_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_FEATHER_BOLD_PERCENT,
+                            LyricsKaraokeEffectsPolicy.FEATHER_BOLD_STEP,
+                            LyricsKaraokeEffects.getFeatherBoldPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setFeatherBoldPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_long_word_glow"),
+                            LyricsKaraokeEffectsPolicy.MIN_GLOW_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_GLOW_PERCENT,
+                            LyricsKaraokeEffectsPolicy.GLOW_STEP,
+                            LyricsKaraokeEffects.getGlowPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setGlowPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    addStaggerSlider(
+                            activity,
+                            page,
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_long_word_lift"),
+                            LyricsKaraokeEffectsPolicy.MIN_LIFT_PERCENT,
+                            LyricsKaraokeEffectsPolicy.MAX_LIFT_PERCENT,
+                            LyricsKaraokeEffectsPolicy.LIFT_STEP,
+                            LyricsKaraokeEffects.getLiftPercent(activity),
+                            v -> LrclibStrings.text(activity, "stagger_percent_value", v),
+                            v -> LyricsKaraokeEffects.setLiftPercent(activity, v)
+                    );
+                    karaokeCard.addView(page.separator(), page.sepParams());
+                    page.addActionRow(
+                            karaokeCard,
+                            LrclibStrings.text(activity, "karaoke_reset_defaults"),
+                            page.accent,
+                            () -> {
+                                LyricsKaraokeEffects.resetDefaults(activity);
+                                rebuild[0].run();
+                            }
+                    );
+                }
+                content.addView(karaokeCard, page.cardParams());
             }
 
             if (hasKeepControlsVisible) {
@@ -1953,6 +2104,61 @@ final class LrclibUi {
         return LrclibStrings.text(ctx, artist.isEmpty() ? "match_title" : "match_metadata");
     }
 
+    private interface IntFormatter {
+        String format(int value);
+    }
+
+    private static void addStaggerSlider(
+            Activity activity,
+            Page page,
+            LinearLayout card,
+            String title,
+            int min,
+            int max,
+            int step,
+            int current,
+            IntFormatter formatter,
+            IntConsumer onChanged) {
+        LinearLayout container = new LinearLayout(activity);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(page.dp(16), page.dp(12), page.dp(16), page.dp(8));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView titleView = page.text(title, 15, false, page.primary);
+        header.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView valueView = page.text(formatter.format(current), 14, false, page.secondary);
+        header.addView(valueView, -2, -2);
+        container.addView(header, -1, -2);
+
+        SeekBar slider = new SeekBar(activity);
+        slider.setMax((max - min) / step);
+        slider.setKeyProgressIncrement(1);
+        slider.setProgress((current - min) / step);
+        ColorStateList tint = ColorStateList.valueOf(page.accent);
+        slider.setProgressTintList(tint);
+        slider.setThumbTintList(tint);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int selected = min + progress * step;
+                valueView.setText(formatter.format(selected));
+                if (fromUser) {
+                    onChanged.accept(selected);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        container.addView(slider, -1, page.dp(40));
+        card.addView(container, -1, -2);
+    }
+
     private static String automaticSourceKey() {
         if (!LyricsFeatures.lrclib()) return "auto_folder";
         return LyricsFeatures.localLyrics() ? "auto_external" : "override_lrclib_auto";
@@ -2601,7 +2807,7 @@ final class LrclibUi {
             }
             back.setBackground(ripple(null));
             back.setContentDescription(LrclibStrings.text(activity, "back"));
-            back.setOnClickListener(v -> dismiss());
+            back.setOnClickListener(v -> PredictiveBack.close(dialog, this::dismiss));
             toolbar.addView(back, new FrameLayout.LayoutParams(dp(52), -1, Gravity.START));
             root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(52)));
             root.addView(separator(), new LinearLayout.LayoutParams(-1, 1));
@@ -2622,6 +2828,7 @@ final class LrclibUi {
                 window.setStatusBarColor(Color.TRANSPARENT);
                 window.setNavigationBarColor(background);
             }
+            PredictiveBack.prepare(dialog);
             dialog.show();
             if (window != null) {
                 window.setLayout(-1, -1);
@@ -2633,6 +2840,7 @@ final class LrclibUi {
                 }
             }
             root.requestApplyInsets();
+            PredictiveBack.attach(dialog, root);
         }
 
         boolean isShowing() {

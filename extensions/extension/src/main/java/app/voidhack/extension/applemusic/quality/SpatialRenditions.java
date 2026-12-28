@@ -10,6 +10,7 @@ public final class SpatialRenditions {
     private static final LruCache<String, Boolean> candidates = new LruCache<>(32);
     private static final LruCache<Long, Boolean> playingMix = new LruCache<>(32);
     private static final LruCache<String, Boolean> manifests = new LruCache<>(32);
+    private static final SpatialLyricsOffset lyricsOffset = new SpatialLyricsOffset();
     private static long currentId = -1;
     private static boolean hasSeenCurrentItem;
     private static String storeId;
@@ -63,6 +64,14 @@ public final class SpatialRenditions {
     static synchronized boolean playingBinaural() {
         Boolean live = playingMix.get(currentId);
         return live != null ? live : AudioQualityController.restoredBinaural(currentId);
+    }
+
+    public static boolean resolveLyricsOffset(Object processor, boolean nativeApply) {
+        return lyricsOffset.onNativeApply(processor, nativeApply, playingBinaural());
+    }
+
+    public static int pendingLyricsOffset(Object processor) {
+        return lyricsOffset.syncBeforeProcess(processor, playingBinaural());
     }
 
     static synchronized Boolean binauralAvailable() {

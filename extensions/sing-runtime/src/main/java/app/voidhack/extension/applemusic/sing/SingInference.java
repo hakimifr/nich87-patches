@@ -122,6 +122,14 @@ final class SingInference implements AutoCloseable {
         return inference;
     }
 
+    private static boolean isHardwareAvailable(Backend backend) {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        EnumSet<OrtProvider> providers = OrtEnvironment.getAvailableProviders();
+        if (backend == Backend.NNAPI_NPU) return providers.contains(OrtProvider.NNAPI);
+        if (backend == Backend.WEBGPU_GPU) return providers.contains(OrtProvider.WEBGPU);
+        return false;
+    }
+
     private static int readThreadMode(SharedPreferences preferences) {
         return SingBackendPolicy.threadMode(preferences.getInt("cpu_threads", SingBackendPolicy.AUTOMATIC));
     }
@@ -148,8 +156,25 @@ final class SingInference implements AutoCloseable {
         }
 
         if (mode != SingBackendPolicy.AUTOMATIC) {
-            Backend cpu = SingBackendPolicy.initialBackend(mode, state.selected, cores);
-            return openBackendSession(environment, model, cacheFile, state, cores, cpu);
+            Backend requested = SingBackendPolicy.initialBackend(mode, state.selected, cores);
+            if (requested.isHardwareAccelerator()) {
+                if (isHardwareAvailable(requested) && !state.isBlocked(requested)) {
+                    try {
+                        SingInference hw = openBackendSession(environment, model, cacheFile, state, cores, requested);
+                        Log.i(TAG, "Opened requested vocal separation hardware backend: " + requested.id());
+                        return hw;
+                    } catch (Exception | LinkageError failure) {
+                        Log.w(TAG, "Requested hardware backend " + requested.id() + " failed; falling back to CPU", failure);
+                        state.block(requested);
+                        saveCacheState(cacheFile, state);
+                    }
+                } else {
+                    Log.w(TAG, "Requested hardware backend " + requested.id() + " unavailable or blocked; falling back to CPU");
+                }
+                return openBackendSession(environment, model, cacheFile, state, cores,
+                        SingBackendPolicy.defaultCpuFallback(cores));
+            }
+            return openBackendSession(environment, model, cacheFile, state, cores, requested);
         }
         if (state.selected != null) {
             try {
@@ -267,6 +292,11 @@ final class SingInference implements AutoCloseable {
         int mode = readThreadMode(preferences);
         if (mode == threadMode) return;
         Backend next = SingBackendPolicy.initialBackend(mode, cacheState.selected, availableProcessors);
+        if (next != null && next.isHardwareAccelerator()
+                && (!isHardwareAvailable(next) || cacheState.isBlocked(next))) {
+            Log.w(TAG, "Requested hardware backend " + next.id() + " unavailable or blocked; using CPU fallback");
+            next = SingBackendPolicy.defaultCpuFallback(availableProcessors);
+        }
         try {
             if (next == null) {
                 next = calibrate(environment, modelFile, cacheFile, cacheState, availableProcessors);

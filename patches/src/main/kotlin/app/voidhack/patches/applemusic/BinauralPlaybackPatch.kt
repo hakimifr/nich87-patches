@@ -31,6 +31,7 @@ private const val SCORE = "Lcom/google/android/exoplayer2/trackselection/Default
 private const val LIST = "Ljava/util/ArrayList;"
 private const val SPATIAL = "Lapp/voidhack/extension/applemusic/quality/SpatialRenditions;"
 private const val SONG = "Lcom/apple/android/music/playback/model/PlayerMediaItem;"
+private const val TIME_PROCESSOR = "Lcom/apple/android/music/ttml/SongInfoTimeProcessor;"
 private const val PREFER_BINAURAL = "$BINAURAL->voidhackPreferBinaural($CONTEXT)Z"
 
 private object SelectMusicTracks : Fingerprint(
@@ -45,6 +46,7 @@ internal val binauralStreamsPatch = bytecodePatch {
     dependsOn(audioQualityBasePatch)
     execute {
         reportPlayingRendition()
+        applySpatialLyricsOffset()
         requestBinauralStreams()
         selectCachedRendition()
         selectBinauralTracks()
@@ -95,15 +97,22 @@ private fun BytecodePatchContext.requestBinauralStreams() {
 private fun BytecodePatchContext.selectCachedRendition() {
     val format = mutableClassDefBy("${PLAYER}HlsFormat;")
     val extensions = mutableClassDefBy(BINAURAL)
-    for ((stub, getter) in listOf("cachedAudioGroup" to "getAudioGroupId", "cachedCodecs" to "getCodecs")) {
+    for ((stub, getter) in listOf(
+        "cachedAudioGroup" to "getAudioGroupId",
+        "cachedCodecs" to "getCodecs",
+        "cachedSampleRate" to "getSampleRate",
+        "cachedBitrate" to "getBitrate",
+    )) {
+        val target = extensions.methods.single { it.name == stub }
+        val suffix = if (target.returnType == "I") "" else "-object"
         val method = format.methods.single {
-            it.name == getter && it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/String;"
+            it.name == getter && it.parameterTypes.isEmpty() && it.returnType == target.returnType
         }
-        extensions.methods.single { it.name == stub }.addInstructions(0, """
+        target.addInstructions(0, """
             check-cast p0, ${format.type}
             invoke-virtual {p0}, $method
-            move-result-object p0
-            return-object p0
+            move-result$suffix p0
+            return$suffix p0
         """)
     }
 
@@ -114,15 +123,15 @@ private fun BytecodePatchContext.selectCachedRendition() {
         it.name == "getPlaylistManifestPreferred" && it.parameterTypes == listOf("J", "Ljava/util/Map;", "I") &&
             it.returnType == "Ljava/lang/String;"
     }
-    check(preferred.implementation!!.registerCount >= 9)
+    check(preferred.implementation!!.registerCount >= 10)
     preferred.addInstructions(0, """
         move-object/from16 v0, p0
-        iget-object v0, v0, ${cache.type}->playerContext:$CONTEXT
-        invoke-static {v0}, $PREFER_BINAURAL
+        iget-object v4, v0, ${cache.type}->playerContext:$CONTEXT
+        invoke-static {v4}, $PREFER_BINAURAL
         move-result v0
         move-object/from16 v1, p3
         move-wide/from16 v2, p1
-        invoke-static {v2, v3, v1, v0}, $BINAURAL->cachedVariants(JLjava/util/Map;Z)Ljava/util/Map;
+        invoke-static {v2, v3, v1, v0, v4}, $BINAURAL->cachedVariants(JLjava/util/Map;ZLjava/lang/Object;)Ljava/util/Map;
         move-result-object p3
     """)
 }
@@ -315,4 +324,38 @@ private fun BytecodePatchContext.reportPlayingRendition() {
         move-result-object v0
         invoke-static {p1, v0}, $SPATIAL->onPlayingGroup(Ljava/lang/Object;Ljava/lang/String;)V
     """, ExternalLabel("native", formatChanged.getInstruction(0)))
+}
+
+private fun BytecodePatchContext.applySpatialLyricsOffset() {
+    val processor = mutableClassDefBy(TIME_PROCESSOR)
+    val applyOffset = processor.methods.single {
+        it.name == "applyLyricsOffset" && it.parameterTypes == listOf("Z") && it.returnType == "V"
+    }
+    val applyOffsetNative = applyOffset.instructions
+        .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .single { it.name == "applyLyricsOffset_" && it.parameterTypes == listOf("Z") && it.returnType == "V" }
+    applyOffset.addInstructions(0, """
+        invoke-static {p0, p1}, $SPATIAL->resolveLyricsOffset(Ljava/lang/Object;Z)Z
+        move-result p1
+    """)
+
+    processor.addQualityHelperMethod(
+        "voidhackSyncSpatialLyricsOffset", emptyList(), "V", 2, AccessFlags.PRIVATE.value,
+        """
+            invoke-static {p0}, $SPATIAL->pendingLyricsOffset(Ljava/lang/Object;)I
+            move-result v0
+            if-ltz v0, :done
+            invoke-virtual {p0, v0}, $applyOffsetNative
+            :done
+            return-void
+        """,
+    )
+    val processEvents = processor.methods.single {
+        it.name == "processEvents" && it.returnType == "J" &&
+            it.parameterTypes.take(2) == listOf(SONG_INFO_PTR, "J")
+    }
+    processEvents.addInstruction(
+        0,
+        "invoke-direct/range {p0 .. p0}, $TIME_PROCESSOR->voidhackSyncSpatialLyricsOffset()V",
+    )
 }

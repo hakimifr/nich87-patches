@@ -371,7 +371,7 @@ private fun BytecodePatchContext.patchWordHighlightIsolation(lyricsClass: Mutabl
         null,
         null,
     ).toMutable()
-    lyricsClass.fields.add(wordField)
+    lyricsClass.instanceFields.add(wordField)
 
     val vmField = lyricsClass.fields.single { it.type == LYRICS_VM }
     val getWordHighlights = vmClass.methods.single {

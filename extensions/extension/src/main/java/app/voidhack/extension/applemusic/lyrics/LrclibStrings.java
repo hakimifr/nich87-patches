@@ -84,6 +84,21 @@ final class LrclibStrings {
             case "settings_title_local": return "Local lyrics";
             case "settings_entry_lyrics":
             case "settings_title_lyrics": return "Lyrics settings";
+            case "staggered_lyrics_animation": return "Staggered lyrics animation";
+            case "staggered_lyrics_animation_summary": return "Cascade synced lyric lines into place with a stronger stagger and subtle bounce.";
+            case "stagger_delay": return "Stagger delay";
+            case "stagger_delay_value": return String.format("%1$d ms", args);
+            case "stagger_scroll_speed": return "Scroll speed";
+            case "stagger_spring_bounce": return "Spring bounce";
+            case "stagger_percent_value": return String.format("%1$d%%", args);
+            case "stagger_reset_defaults": return "Reset animation defaults";
+            case "karaoke_effects": return "Karaoke lyrics effects";
+            case "karaoke_effects_summary": return "Bolden letters as the karaoke feather passes and boost glow and lift for long-held words.";
+            case "karaoke_feather_width": return "Feather width";
+            case "karaoke_feather_bold": return "Feather boldening";
+            case "karaoke_long_word_glow": return "Long-word glow";
+            case "karaoke_long_word_lift": return "Long-word lift";
+            case "karaoke_reset_defaults": return "Reset karaoke effect defaults";
             case "keep_controls_visible": return "Keep playback controls visible";
             case "keep_controls_visible_summary": return "Prevents playback controls from fading out automatically while lyrics are displayed.";
             case "frame_rate_limit": return "Lyrics frame rate limit";

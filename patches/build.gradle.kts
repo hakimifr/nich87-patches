@@ -185,6 +185,10 @@ sourceSets["test"].java.srcDir(project(":extensions:extension").file("src/test/j
 tasks.named<JavaCompile>("compileTestJava") {
     options.release.set(11)
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic") {
+        include("analysis/TempoKeyPolicy.java", "analysis/TempoKeyText.java", "library/AppleAudioAnalysis.java")
+        include("gestures/NowPlayingGesturePolicy.java")
+        include("playback/BackgroundPlaybackPolicy.java", "playback/AtmosGaplessPolicy.java")
+        include("predictiveback/BackPolicy.java")
         include("discord/DiscordActivity.java", "discord/DiscordArtwork.java", "discord/DiscordArtworkCache.java",
             "library/DiscordStorefront.java", "recommendations/DiscordLookup.java")
     })
@@ -209,8 +213,8 @@ tasks.named<JavaCompile>("compileTestJava") {
         include("LrclibModels.java", "LrclibMatcher.java", "TrackPickerModel.java", "PlaybackTrackReader.java", "LrclibParser.java", "LrclibApiClient.java",
             "LocalLrcParser.java", "LocalLrcMatcher.java", "LocalTtmlLyrics.java", "LyricsLrcExporter.java",
             "OfficialLyricsTtml.java", "LyricsEditTtml.java", "LyricsEditorModel.java", "LyricsInterludes.java",
-            "LyricsFeatures.java", "ExternalLyricsPolicy.java", "LyricsBlurPolicy.java", "TimedPronunciation.java", "LyricsScrollHost.java",
-            "LyricsScrollSyncPolicy.java", "LyricsPillVisibilityPolicy.java", "LyricsFrameRatePolicy.java")
+            "LyricsFeatures.java", "ExternalLyricsPolicy.java", "LyricsBlurPolicy.java", "LyricsLineStaggerPolicy.java", "LyricsKaraokeEffectsPolicy.java", "LyricsInterludeTimingPolicy.java", "TimedPronunciation.java", "LyricsScrollHost.java",
+            "LyricsScrollSyncPolicy.java", "LyricsPillVisibilityPolicy.java", "LyricsFrameRatePolicy.java", "ContinuousLyricsPolicy.java")
     })
     source(project(":extensions:extension").file("src/main/java/app/voidhack/extension/applemusic/immersive/ImmersivePolicy.java"))
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/tablet") {
@@ -226,7 +230,7 @@ tasks.named<JavaCompile>("compileTestJava") {
         include("ReplayBundleRewriter.java")
     })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/quality") {
-        include("AudioQualityModels.java", "PlaybackBadge.java", "UsbAudioDescriptorParser.java", "Uac2Clock.java", "UsbDirectLifecyclePolicy.java")
+        include("AudioQualityModels.java", "PlaybackQualityPolicy.java", "PlaybackBadge.java", "SpatialLyricsOffset.java", "UsbAudioDescriptorParser.java", "Uac2Clock.java", "UsbDirectLifecyclePolicy.java")
     })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/twitter/spaces/mute") {
         include("SpaceLocalMuteLogic.java")

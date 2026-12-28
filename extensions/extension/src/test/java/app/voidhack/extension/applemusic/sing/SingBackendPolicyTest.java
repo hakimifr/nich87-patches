@@ -24,8 +24,12 @@ public final class SingBackendPolicyTest {
 
     @Test
     public void threadModesKeepTheAutomaticPickIndependentOfManualOverrides() {
-        assertEquals(0, SingBackendPolicy.threadMode(-2));
+        assertEquals(SingBackendPolicy.PREFER_NPU, SingBackendPolicy.threadMode(-2));
+        assertEquals(SingBackendPolicy.PREFER_GPU, SingBackendPolicy.threadMode(-3));
+        assertEquals(0, SingBackendPolicy.threadMode(-4));
         assertEquals(0, SingBackendPolicy.threadMode(5));
+        assertEquals(Backend.NNAPI_NPU, SingBackendPolicy.initialBackend(SingBackendPolicy.PREFER_NPU, Backend.CPU_LOW_LOAD, 8));
+        assertEquals(Backend.WEBGPU_GPU, SingBackendPolicy.initialBackend(SingBackendPolicy.PREFER_GPU, Backend.CPU_LOW_LOAD, 8));
         assertNull(SingBackendPolicy.initialBackend(0, null, 8));
         assertEquals(Backend.NNAPI_NPU, SingBackendPolicy.initialBackend(0, Backend.NNAPI_NPU, 8));
         assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.initialBackend(-1, Backend.WEBGPU_GPU, 8));
