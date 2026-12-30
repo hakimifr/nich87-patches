@@ -44,8 +44,8 @@ val lyricsBlurPatch = bytecodePatch(
     execute {
         val holderType = lyricsViewHolderType()
         enableLyricsFeature("blur")
+        shortenHiddenControlsBottomFade()
         optimizeKaraokeMask()
-        disableHiddenControlsBottomFadeWhenBlurred()
 
         val karaoke = InlinePronunciation.classDef
         val timedBase = mutableClassDefBy(checkNotNull(karaoke.superclass))
@@ -221,7 +221,7 @@ val lyricsBlurPatch = bytecodePatch(
     }
 }
 
-private fun BytecodePatchContext.disableHiddenControlsBottomFadeWhenBlurred() {
+private fun BytecodePatchContext.shortenHiddenControlsBottomFade() {
     val fragment = mutableClassDefBy(LYRICS_FRAGMENT)
     val fadeLayoutType = "Lcom/apple/android/music/common/views/AlphaGradientFrameLayout;"
     val layoutFadeMethod = fragment.methods.single { method ->
@@ -231,16 +231,20 @@ private fun BytecodePatchContext.disableHiddenControlsBottomFadeWhenBlurred() {
                 ref?.definingClass == fadeLayoutType && ref.parameterTypes == listOf("[I", "[F") && ref.returnType == "V"
             } == true
     }
-    val bottomFadeFields = layoutFadeMethod.instructions
+    val fadeFields = layoutFadeMethod.instructions
         .filter { it.opcode == Opcode.IPUT_OBJECT }
         .map { (it as ReferenceInstruction).reference as FieldReference }
-        .filter { it.definingClass == LYRICS_FRAGMENT && it.type == "[I" }
-    check(bottomFadeFields.size == 2) {
-        "Expected 2 bottom fade int[] fields in $LYRICS_FRAGMENT, found ${bottomFadeFields.size}"
+        .filter { it.definingClass == LYRICS_FRAGMENT && (it.type == "[I" || it.type == "[F") }
+    val colorFields = fadeFields.filter { it.type == "[I" }
+    val positionFields = fadeFields.filter { it.type == "[F" }
+    check(colorFields.size == 2 && positionFields.size == 2) {
+        "Expected 2 color and 2 position fade fields in $LYRICS_FRAGMENT, found colors=$colorFields positions=$positionFields"
     }
-    val hiddenFadeField = bottomFadeFields[1]
+    val hiddenColorsField = colorFields[1]
+    val hiddenPositionsField = positionFields[1]
 
-    var hookedReads = 0
+    var hookedColors = 0
+    var hookedPositions = 0
     classDefForEach { clazz ->
         if (!clazz.type.startsWith(LYRICS_FRAGMENT.dropLast(1) + "$")) return@classDefForEach
         if (!clazz.interfaces.contains("Landroid/animation/ValueAnimator\$AnimatorUpdateListener;")) return@classDefForEach
@@ -252,19 +256,35 @@ private fun BytecodePatchContext.disableHiddenControlsBottomFadeWhenBlurred() {
         for (idx in insns.indices.reversed()) {
             val insn = insns[idx]
             if (insn.opcode != Opcode.IGET_OBJECT) continue
-            if ((insn as ReferenceInstruction).reference != hiddenFadeField) continue
+            val ref = (insn as ReferenceInstruction).reference
             val destReg = (insn as TwoRegisterInstruction).registerA
-            onUpdate.addInstructions(
-                idx + 1,
-                """
-                    invoke-static {v$destReg}, $HOOK->hiddenControlsBottomFade([I)[I
-                    move-result-object v$destReg
-                """,
-            )
-            hookedReads++
+            when (ref) {
+                hiddenColorsField -> {
+                    onUpdate.addInstructions(
+                        idx + 1,
+                        """
+                            invoke-static {v$destReg}, $HOOK->hiddenControlsBottomFade([I)[I
+                            move-result-object v$destReg
+                        """,
+                    )
+                    hookedColors++
+                }
+                hiddenPositionsField -> {
+                    onUpdate.addInstructions(
+                        idx + 1,
+                        """
+                            invoke-static {v$destReg}, $HOOK->hiddenControlsBottomFadePositions([F)[F
+                            move-result-object v$destReg
+                        """,
+                    )
+                    hookedPositions++
+                }
+            }
         }
     }
-    check(hookedReads > 0) { "Could not locate hidden-controls bottom fade read in $LYRICS_FRAGMENT AnimatorUpdateListener" }
+    check(hookedColors > 0 && hookedPositions > 0) {
+        "Could not locate hidden-controls bottom fade reads in $LYRICS_FRAGMENT AnimatorUpdateListener"
+    }
 }
 
 private fun BytecodePatchContext.optimizeKaraokeMask() {
