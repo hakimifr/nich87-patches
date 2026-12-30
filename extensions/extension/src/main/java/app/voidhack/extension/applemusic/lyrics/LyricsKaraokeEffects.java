@@ -288,6 +288,13 @@ public final class LyricsKaraokeEffects {
         return listener != null && Boolean.TRUE.equals(CANCELLED_EMPHASIS.remove(listener));
     }
 
+    public static void cancelLiftSprings(View[] views) {
+        if (views == null) return;
+        for (View view : views) {
+            cancelLiftSpring(view);
+        }
+    }
+
     public static void cancelLiftSpring(View view) {
         if (view == null) return;
         Animator active = ACTIVE_LIFT_SPRINGS.remove(view);

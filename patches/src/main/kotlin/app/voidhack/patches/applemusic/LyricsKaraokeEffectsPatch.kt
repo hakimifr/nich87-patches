@@ -282,6 +282,19 @@ private fun BytecodePatchContext.hookLongWordLift() {
     )
     onStart.addInstruction(c0CallIndex, "move-object v$scratchReg, v$viewReg")
 
+    val c0Class = mutableClassDefBy(c0Method.definingClass)
+    val c0Declared = c0Class.methods.single {
+        it.name == c0Method.name && it.parameterTypes == c0Method.parameterTypes && it.returnType == c0Method.returnType
+    }
+    val c0Impl = checkNotNull(c0Declared.implementation) {
+        "Missing implementation on ${c0Method.definingClass}.${c0Method.name}"
+    }
+    val c0ViewsReg = c0Impl.registerCount - 1
+    c0Declared.addInstruction(
+        0,
+        "invoke-static {v$c0ViewsReg}, $KARAOKE_EFFECTS->cancelLiftSprings([Landroid/view/View;)V",
+    )
+
     listenerClass.addQualityHelperMethod(
         "onAnimationCancel",
         listOf(animatorType),
@@ -307,6 +320,10 @@ private fun BytecodePatchContext.hookLongWordLift() {
             if-eqz v0, :done
             iget-object v1, p0, $adapterField
             if-eqz v1, :done
+            iget-object v5, p0, $eVarField
+            if-eqz v5, :done
+            iget-boolean v6, v5, $eVarType->h:Z
+            if-eqz v6, :done
             invoke-static {v0}, $KARAOKE_EFFECTS->shouldDropLongWordLift(Landroid/view/View;)Z
             move-result v2
             if-eqz v2, :done
