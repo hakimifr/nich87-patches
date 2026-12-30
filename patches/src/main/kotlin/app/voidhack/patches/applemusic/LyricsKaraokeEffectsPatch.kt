@@ -221,6 +221,9 @@ private fun BytecodePatchContext.hookLongWordLift() {
         it.name == "onAnimationStart" && it.parameterTypes == listOf("Landroid/animation/Animator;")
     }
     val viewField = listenerClass.instanceFields.single { it.type == CUSTOM_TEXT }
+    val adapterField = listenerClass.instanceFields.single { it.type == karaokeAdapterType }
+    val eVarField = listenerClass.instanceFields.single { it.type != CUSTOM_TEXT && it.type != karaokeAdapterType }
+    val eVarType = eVarField.type
     val insns = onStart.instructions.toList()
     val viewRead = insns.first { insn ->
         insn.opcode == Opcode.IGET_OBJECT && (insn as ReferenceInstruction).reference == viewField
@@ -248,6 +251,64 @@ private fun BytecodePatchContext.hookLongWordLift() {
     // Also hook kka$g.onAnimationStart (the long-word settle listener) so elevated words spring back to stock kka.J.
     val c0Method = insns.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         .single { it.definingClass == karaokeAdapterType && it.parameterTypes == listOf("F", "F", "[Landroid/view/View;") }
+    val stockLiftField = (insns[liftReadIndices.first()] as ReferenceInstruction).reference as FieldReference
+    val cancelListenerCtor = insns.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .single { it.name == "<init>" && it.parameterTypes == listOf(eVarType) }
+    val addListenerMethod = insns.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .single { it.name == "addListener" }
+    val animatorType = "Landroid/animation/Animator;"
+
+    listenerClass.addQualityHelperMethod(
+        "onAnimationCancel",
+        listOf(animatorType),
+        "V",
+        2,
+        com.android.tools.smali.dexlib2.AccessFlags.PUBLIC.value,
+        """
+            invoke-static/range {p0 .. p0}, $KARAOKE_EFFECTS->markLongWordCancelled(Ljava/lang/Object;)V
+            return-void
+        """,
+    )
+    listenerClass.addQualityHelperMethod(
+        "onAnimationEnd",
+        listOf(animatorType),
+        "V",
+        10,
+        com.android.tools.smali.dexlib2.AccessFlags.PUBLIC.value,
+        """
+            invoke-static/range {p0 .. p0}, $KARAOKE_EFFECTS->consumeLongWordCancelled(Ljava/lang/Object;)Z
+            move-result v0
+            if-eqz v0, :done
+            iget-object v0, p0, $viewField
+            if-eqz v0, :done
+            iget-object v1, p0, $adapterField
+            if-eqz v1, :done
+            invoke-static {v0}, $KARAOKE_EFFECTS->shouldDropLongWordLift(Landroid/view/View;)Z
+            move-result v2
+            if-eqz v2, :done
+            invoke-virtual {v0}, Landroid/view/View;->getTranslationY()F
+            move-result v2
+            iget v3, v1, $stockLiftField
+            cmpl-float v4, v2, v3
+            if-gez v4, :done
+            const/4 v4, 1
+            new-array v4, v4, [Landroid/view/View;
+            const/4 v5, 0
+            aput-object v0, v4, v5
+            invoke-static {v2, v3, v4}, $c0Method
+            move-result-object v4
+            if-eqz v4, :done
+            iget-object v5, p0, $eVarField
+            if-eqz v5, :done
+            new-instance v6, ${cancelListenerCtor.definingClass}
+            invoke-direct {v6, v5}, $cancelListenerCtor
+            invoke-virtual {v4, v6}, $addListenerMethod
+            invoke-virtual {v4}, Landroid/animation/Animator;->start()V
+            :done
+            return-void
+        """,
+    )
+
     var settleType: String? = null
     classDefForEach { clazz ->
         if (settleType != null) return@classDefForEach
@@ -281,10 +342,10 @@ private fun BytecodePatchContext.hookLongWordLift() {
             if-eqz v1, :done
             invoke-virtual {v0}, Landroid/view/View;->getTranslationY()F
             move-result v1
-            invoke-static {}, $KARAOKE_EFFECTS->stockLiftPx()F
+            invoke-static {v0}, $KARAOKE_EFFECTS->stockLiftPx(Landroid/view/View;)F
             move-result v2
             cmpl-float v3, v1, v2
-            if-eqz v3, :done
+            if-gez v3, :done
             const/4 v3, 1
             new-array v3, v3, [Landroid/view/View;
             const/4 v4, 0

@@ -37,10 +37,13 @@ public final class LyricsKaraokeEffects {
     private static volatile Integer cachedFeatherBold;
     private static volatile Integer cachedGlow;
     private static volatile Integer cachedLift;
-    private static volatile float lastStockLiftPx;
 
     private static final Paint MASK_PAINT = createMaskPaint();
     private static final Map<Object, Integer> BG_EMPHASIS_WORD_IDS =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<View, Float> LIFT_BASE_BY_VIEW =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, Boolean> CANCELLED_EMPHASIS =
             Collections.synchronizedMap(new WeakHashMap<>());
 
     public interface LineHost {
@@ -258,17 +261,28 @@ public final class LyricsKaraokeEffects {
     }
 
     public static float longWordLift(View view, float baseLiftPx) {
-        lastStockLiftPx = baseLiftPx;
-        if (view == null || !isEnabled(view.getContext())) return baseLiftPx;
+        if (view == null) return baseLiftPx;
+        LIFT_BASE_BY_VIEW.put(view, baseLiftPx);
+        if (!isEnabled(view.getContext())) return baseLiftPx;
         return LyricsKaraokeEffectsPolicy.scaledLiftPx(baseLiftPx, getLiftPercent(view.getContext()));
     }
 
-    public static float stockLiftPx() {
-        return lastStockLiftPx;
+    public static float stockLiftPx(View view) {
+        if (view == null) return 0.0f;
+        Float base = LIFT_BASE_BY_VIEW.get(view);
+        return base != null ? base : 0.0f;
     }
 
     public static boolean shouldDropLongWordLift(View view) {
         return view != null && isEnabled(view.getContext()) && getLiftPercent(view.getContext()) > 100;
+    }
+
+    public static void markLongWordCancelled(Object listener) {
+        if (listener != null) CANCELLED_EMPHASIS.put(listener, Boolean.TRUE);
+    }
+
+    public static boolean consumeLongWordCancelled(Object listener) {
+        return listener != null && Boolean.TRUE.equals(CANCELLED_EMPHASIS.remove(listener));
     }
 
     public static int bgLitColor(int argb) {
