@@ -85,7 +85,8 @@ Select `Apple Music clone support` together with Morphe's `Clone app`. Morphe
 orders patches by name and finalizes them in reverse: `Clone app` renames the
 package, the support patch reads the actual manifest provider authorities, and its
 bytecode dependency then rebinds the library artwork URI, the provider's static
-URI matcher and the diagnostic attachment FileProvider. This avoids a runtime
+URI matcher, the diagnostic attachment FileProvider and the Facebook Stories
+probe used by the lyric share sheet. This avoids a runtime
 context lookup during class initialization and honors `updateProviders=false`.
 Without a rename the patch leaves the original authorities, shared UID and
 layout behaviors intact.

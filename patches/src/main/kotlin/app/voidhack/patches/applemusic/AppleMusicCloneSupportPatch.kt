@@ -13,6 +13,8 @@ import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 
+private data class CloneManifest(val packageName: String, val providers: Map<String, String>)
+
 val appleMusicCloneSupportPatch = resourcePatch(
     name = "Apple Music clone support",
     description = "Use with Morphe's Clone app to install a separately signed copy alongside Apple Music.",
@@ -20,16 +22,27 @@ val appleMusicCloneSupportPatch = resourcePatch(
 ) {
     compatibleWith(appleMusicCompatibility)
 
-    var clonedProviders: Map<String, String>? = null
+    var cloneManifest: CloneManifest? = null
     dependsOn(bytecodePatch {
         finalize {
-            val providers = clonedProviders ?: return@finalize
+            val (clonePackage, providers) = cloneManifest ?: return@finalize
             val original = packageMetadata.packageName
             val artwork = "$original.provider.ArtworkProvider"
             val clonedArtwork = providers.getValue("$original.provider.ArtworkContentProvider")
-            replaceAuthority(artwork, clonedArtwork, "getArtworkUrl", "Lcom/apple/android/music/playback/model/LibraryMediaItem;")
-            replaceAuthority(artwork, clonedArtwork, "<clinit>", "Lcom/apple/android/music/provider/ArtworkContentProvider;")
-            replaceAuthority("$original.provider", providers.getValue("androidx.core.content.FileProvider"), "invokeSuspend")
+            replaceStringConstant(artwork, clonedArtwork, "getArtworkUrl", "Lcom/apple/android/music/playback/model/LibraryMediaItem;")
+            replaceStringConstant(artwork, clonedArtwork, "<clinit>", "Lcom/apple/android/music/provider/ArtworkContentProvider;")
+
+            val fileProvider = "$original.provider"
+            val clonedFileProvider = providers.getValue("androidx.core.content.FileProvider")
+            replaceStringConstant(fileProvider, clonedFileProvider, "invokeSuspend")
+            if (fileProvider != clonedFileProvider) {
+                replaceStringConstant(
+                    "content://$fileProvider/external_files/Android/data/$original/files/dummy.png",
+                    "content://$clonedFileProvider/external_files/Android/data/$clonePackage/files/dummy.png",
+                    "<init>",
+                    optional = true,
+                )
+            }
         }
     })
 
@@ -37,16 +50,17 @@ val appleMusicCloneSupportPatch = resourcePatch(
     // so its finalizer sees the package name written by the cloner.
     finalize {
         val originalPackage = packageMetadata.packageName
-        clonedProviders = null
+        cloneManifest = null
         document("AndroidManifest.xml").use { manifest ->
             val root = manifest.documentElement
             val packageName = root.getAttribute("package")
             if (packageName.isEmpty() || packageName == originalPackage) return@use
             val providers = root.getElementsByTagName("provider")
-            clonedProviders = (0 until providers.length).associate { index ->
+            val authorities = (0 until providers.length).associate { index ->
                 val provider = providers.item(index) as Element
                 provider.getAttribute("android:name") to provider.getAttribute("android:authorities")
             }
+            cloneManifest = CloneManifest(packageName, authorities)
 
             if (root.getAttribute("android:sharedUserId") == "com.apple.android") {
                 root.removeAttribute("android:sharedUserId")
@@ -54,25 +68,28 @@ val appleMusicCloneSupportPatch = resourcePatch(
                 root.removeAttribute("android:sharedUserMaxSdkVersion")
             }
         }
-        if (clonedProviders == null) return@finalize
+        if (cloneManifest == null) return@finalize
 
         qualifyRelativeLayoutBehaviors(originalPackage)
     }
 }
 
-private fun BytecodePatchContext.replaceAuthority(
+private fun BytecodePatchContext.replaceStringConstant(
     original: String,
     replacement: String,
     methodName: String,
     owner: String? = null,
+    optional: Boolean = false,
 ) {
     if (original == replacement) return
     require(replacement.isNotBlank()) { "Missing provider authority for $original" }
-    val match = Fingerprint(
+    val fingerprint = Fingerprint(
         definingClass = owner,
         name = methodName,
         filters = listOf(string(original, StringComparisonType.EQUALS)),
-    ).matchAll().single()
+    )
+    val matches = if (optional) fingerprint.matchAllOrNull() ?: return else fingerprint.matchAll()
+    val match = matches.single()
     val index = match.instructionMatches.single().index
     val register = match.method.getInstruction<OneRegisterInstruction>(index).registerA
     match.method.replaceInstruction(index, "const-string v$register, \"$replacement\"")
