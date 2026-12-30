@@ -70,7 +70,10 @@ public class PlaybackBadgeTest {
         PlaybackBadge rate = new PlaybackBadge(42, "Antithese", -1, -1, 44100, null, false);
         for (PlaybackBadge partial : new PlaybackBadge[]{codec, variant, rate}) {
             assertSame(partial, partial.resolve(null, null, hires, false));
+            assertTrue(partial.needsRenderer());
         }
+        PlaybackBadge live = PlaybackBadge.decoded(42, "Antithese", 42L, -1, 0, 44100, "mp4a-latm", null);
+        assertSame(live, variant.resolve(null, live, null, true));
     }
 
     @Test

@@ -101,7 +101,13 @@ public final class AudioQualityController {
             restoredBinauralQueueId = -1;
             if (AudioQualityFeatures.playbackQualitySwitch()) SpatialRenditions.onPlayingGroup(queue, group);
             BADGES.forEach((binding, state) -> {
-                if (!state.waiting || !badge.matches(state.shown)) return;
+                if (state.shown == null || !badge.matches(state.shown)) {
+                    if (state.shown != null && badge.queueId != state.shown.queueId) {
+                        binding.voidhackRefreshQuality();
+                    }
+                    return;
+                }
+                if (!state.waiting) return;
                 if (state.shown.isAac() && badge.isAac()) state.verified = true;
                 else binding.voidhackRefreshQuality();
             });
@@ -112,9 +118,12 @@ public final class AudioQualityController {
     static void onQueueChanged(long queue) {
         MAIN.post(() -> {
             if (live != null && live.queueId != queue) live = null;
-            for (BadgeState state : BADGES.values()) {
-                if (state.shown != null && state.shown.queueId != queue) state.verified = false;
-            }
+            BADGES.forEach((binding, state) -> {
+                if (state.shown != null && state.shown.queueId != queue) {
+                    state.verified = false;
+                    binding.voidhackRefreshQuality();
+                }
+            });
             REFRESH_ENTRIES.run();
         });
     }
@@ -184,7 +193,11 @@ public final class AudioQualityController {
                 && (!badge.matches(live) || live.isAac());
         boolean nativeVisible = nativeIcon == null || nativeIcon.getVisibility() == View.VISIBLE
                 || nativeLabel == null || nativeLabel.getVisibility() == View.VISIBLE;
-        boolean binaural = !nativeVisible && current && state.aac && AudioQualityFeatures.playbackQualitySwitch()
+        boolean aacRange = badge != null && badge.variant >= 0
+                && badge.variant < AudioQualityModels.VARIANT_LOSSLESS;
+        boolean binaural = !nativeVisible && current
+                && (state.aac || aacRange || (badge != null && badge.binaural))
+                && AudioQualityFeatures.playbackQualitySwitch()
                 && SpatialRenditions.playingBinauralForBadge(badge.queueId);
         boolean show = binaural || (state.aac && badge != null
                 && badge.showAac(nativeVisible, current, state.badge.verified));

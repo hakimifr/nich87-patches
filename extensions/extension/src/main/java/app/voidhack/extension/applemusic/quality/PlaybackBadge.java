@@ -65,12 +65,14 @@ final class PlaybackBadge {
     }
 
     boolean needsRenderer() {
-        return absent() || (variant < VARIANT_LOSSLESS && codec != null && !codec.isEmpty());
+        return variant < VARIANT_LOSSLESS;
     }
 
     PlaybackBadge resolve(PlaybackBadge previous, PlaybackBadge live, PlaybackBadge saved, boolean playing) {
         if (!needsRenderer()) return this;
-        if (matches(live) && (absent() || live.variant >= VARIANT_LOSSLESS || isAac())) return live;
+        boolean missingCodec = codec == null || codec.isEmpty();
+        if (matches(live) && (absent() || live.variant >= VARIANT_LOSSLESS
+                || isAac() || (missingCodec && live.isAac()))) return live;
         if (matches(previous) && previous.variant >= VARIANT_LOSSLESS) return previous;
         if (!playing && absent() && matches(saved)) return saved;
         return this;
