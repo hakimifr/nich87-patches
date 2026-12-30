@@ -111,6 +111,7 @@ public final class AudioQualityMonitor {
         if (context == null) return;
         Context app = context.getApplicationContext();
         LastPlaybackQuality.initialize(app);
+        if (AudioQualityFeatures.soundCheckTarget()) SoundCheckTarget.initialize(app);
         try {
             if (AudioQualityFeatures.usbDacOutput()) {
                 AudioQualityBitPerfect.initialize(app);
@@ -170,6 +171,12 @@ public final class AudioQualityMonitor {
         sinkInputEncoding = inputEncoding;
         sinkInputChannelCount = inputChannelCount;
         sinkInputSampleRate = inputSampleRate;
+    }
+
+    static boolean isBitPerfectActive() {
+        if (!AudioQualityFeatures.usbDacOutput()) return false;
+        AudioTrack track = activeTrackRef.get();
+        return track != null && AudioQualityBitPerfect.isBitPerfectTrackActive(track);
     }
 
     static synchronized long onSinkConfiguration(boolean isInputPcm, int rate, int encoding, int channelConfig) {

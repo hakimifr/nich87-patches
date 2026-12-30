@@ -4,6 +4,8 @@
     <string name="voidhack_aq_binaural_speakers">Use on speakers</string>
     <string name="voidhack_aq_binaural_auto_quality">Use automatic quality</string>
     <string name="voidhack_aq_binaural_allow_bluetooth">Identify Bluetooth devices</string>
+    <string name="voidhack_aq_soundcheck_target_title">Sound Check target</string>
+    <string name="voidhack_aq_soundcheck_target_desc">Loudness target for stereo and binaural AAC/ALAC streams. Dolby E-AC3 and Atmos streams are left unchanged.</string>
     <string name="voidhack_aq_header">Audio Quality</string>
     <string name="voidhack_aq_playback_mode_atmos">Dolby Atmos</string>
     <string name="voidhack_aq_playback_mode_binaural">Binaural</string>

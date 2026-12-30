@@ -4,6 +4,8 @@
     <string name="voidhack_aq_binaural_speakers">スピーカーでも使う</string>
     <string name="voidhack_aq_binaural_auto_quality">音質を自動に戻す</string>
     <string name="voidhack_aq_binaural_allow_bluetooth">Bluetooth機器の判別を許可</string>
+    <string name="voidhack_aq_soundcheck_target_title">サウンドチェックのターゲット</string>
+    <string name="voidhack_aq_soundcheck_target_desc">ステレオおよびバイノーラルAAC/ALACの音量ターゲットです。ドルビーE-AC3/Atmosは変更しません。</string>
     <string name="voidhack_aq_header">オーディオ品質</string>
     <string name="voidhack_aq_playback_mode_atmos">ドルビーアトモス</string>
     <string name="voidhack_aq_playback_mode_binaural">バイノーラル</string>

@@ -19,6 +19,9 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val BINAURAL = "Lapp/voidhack/extension/applemusic/quality/HeadphoneBinaural;"
+private const val SOUND_CHECK_TARGET = "Lapp/voidhack/extension/applemusic/quality/SoundCheckTarget;"
+private const val SV_MEDIA_RENDERER = "Lcom/apple/android/music/playback/renderer/SVMediaCodecAudioRenderer;"
+private const val MEDIA_CODEC_RENDERER = "Lcom/google/android/exoplayer2/audio/MediaCodecAudioRenderer;"
 private const val PLAYER = "Lcom/apple/android/music/playback/player/"
 private const val CONTEXT = "${PLAYER}MediaPlayerContext;"
 private const val BASE = "${PLAYER}BaseMediaPlayerContext;"
@@ -45,12 +48,122 @@ private object SelectMusicTracks : Fingerprint(
 internal val binauralStreamsPatch = bytecodePatch {
     dependsOn(audioQualityBasePatch)
     execute {
+        enableAudioQualityFeature("soundCheckTarget")
+        hookSoundCheckTarget()
         reportPlayingRendition()
         applySpatialLyricsOffset()
         requestBinauralStreams()
         selectCachedRendition()
         selectBinauralTracks()
     }
+}
+
+private fun BytecodePatchContext.hookSoundCheckTarget() {
+    val sinkClass = mutableClassDefBy(DEFAULT_AUDIO_SINK)
+    val configure = sinkClass.methods.single {
+        it.name == "configure" && it.parameterTypes == listOf("I", "I", "I", "I", "[I", "I", "I") &&
+            it.returnType == "V"
+    }
+    configure.addInstruction(0, "invoke-static/range {p0 .. p1}, $SOUND_CHECK_TARGET->onSinkConfigure(Ljava/lang/Object;I)V")
+
+    val handleBuffer = sinkClass.methods.single {
+        it.name == "handleBuffer" && it.parameterTypes == listOf("Ljava/nio/ByteBuffer;", "J") &&
+            it.returnType == "Z"
+    }
+    val inputBufferWrites = handleBuffer.instructions.withIndex().filter { (_, instruction) ->
+        instruction.opcode == Opcode.IPUT_OBJECT &&
+            ((instruction as? ReferenceInstruction)?.reference as? FieldReference)?.let {
+                it.definingClass == DEFAULT_AUDIO_SINK && it.name == "inputBuffer" &&
+                    it.type == "Ljava/nio/ByteBuffer;"
+            } == true
+    }
+    check(inputBufferWrites.size == 2) { "Expected new-buffer assignment and null clear in DefaultAudioSink.handleBuffer" }
+    val (inputIndex, inputInsn) = inputBufferWrites.first()
+    val bufferReg = (inputInsn as TwoRegisterInstruction).registerA
+    val sinkReg = (inputInsn as TwoRegisterInstruction).registerB
+    handleBuffer.addInstruction(
+        inputIndex + 1,
+        "invoke-static {v$sinkReg, v$bufferReg}, $SOUND_CHECK_TARGET->applyPcmGain(Ljava/lang/Object;Ljava/nio/ByteBuffer;)V",
+    )
+
+    val svClass = mutableClassDefBy(SV_RENDERER)
+    val svInit = svClass.methods.single {
+        it.name == "initializeAudioSink" && it.parameterTypes == listOf(EXO_FORMAT) && it.returnType == "V"
+    }
+    val svInitFactor = svInit.instructions.indexOfFirst { insn ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == SV_RENDERER &&
+                it.name == "setVolumeNormalizationFactor" && it.parameterTypes == listOf("Ljava/lang/Float;")
+        }
+    }
+    check(svInitFactor >= 0) { "Missing Sound Check factor update in SVAudioRendererV2.initializeAudioSink" }
+    svInit.addInstruction(svInitFactor + 1, "invoke-static/range {p0 .. p1}, $SOUND_CHECK_TARGET->applyRenderer(Ljava/lang/Object;Ljava/lang/Object;)V")
+    svInit.addInstruction(0, "invoke-static/range {p0 .. p1}, $SOUND_CHECK_TARGET->applyRenderer(Ljava/lang/Object;Ljava/lang/Object;)V")
+
+    val svMessage = svClass.methods.single {
+        it.name == "handleMessage" && it.parameterTypes == listOf("I", "Ljava/lang/Object;") && it.returnType == "V"
+    }
+    svClass.addQualityHelperMethod(
+        "voidhackApplySoundCheckTarget", emptyList(), "V", 2, AccessFlags.PRIVATE.value,
+        """
+            invoke-virtual {p0}, $SV_RENDERER->getInputFormat()$EXO_FORMAT
+            move-result-object v0
+            invoke-static {p0, v0}, $SOUND_CHECK_TARGET->applyRenderer(Ljava/lang/Object;Ljava/lang/Object;)V
+            return-void
+        """,
+    )
+    val svMessageFactor = svMessage.instructions.indexOfFirst { insn ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == SV_RENDERER &&
+                it.name == "setVolumeNormalizationFactor" && it.parameterTypes == listOf("Ljava/lang/Float;")
+        }
+    }
+    check(svMessageFactor >= 0) { "Missing Sound Check factor update in SVAudioRendererV2.handleMessage" }
+    svMessage.addInstruction(svMessageFactor + 1, "invoke-direct {p0}, $SV_RENDERER->voidhackApplySoundCheckTarget()V")
+
+    val codecClass = mutableClassDefBy(SV_MEDIA_RENDERER)
+    codecClass.addQualityHelperMethod(
+        "voidhackApplySoundCheckTarget", emptyList(), "V", 2, AccessFlags.PRIVATE.value,
+        """
+            invoke-virtual {p0}, $MEDIA_CODEC_RENDERER->getInputFormat()$EXO_FORMAT
+            move-result-object v0
+            invoke-static {p0, v0}, $SOUND_CHECK_TARGET->applyRenderer(Ljava/lang/Object;Ljava/lang/Object;)V
+            return-void
+        """,
+    )
+    val onInputFormatChanged = codecClass.methods.single {
+        it.name == "onInputFormatChanged" &&
+            it.parameterTypes == listOf("Lcom/google/android/exoplayer2/FormatHolder;") && it.returnType == "V"
+    }
+    val superChanged = onInputFormatChanged.instructions.indexOfFirst { insn ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == MEDIA_CODEC_RENDERER && it.name == "onInputFormatChanged"
+        }
+    }
+    check(superChanged >= 0) { "Missing super.onInputFormatChanged in SVMediaCodecAudioRenderer" }
+    onInputFormatChanged.addInstruction(superChanged + 1, "invoke-direct {p0}, $SV_MEDIA_RENDERER->voidhackApplySoundCheckTarget()V")
+    val inputFormatFactors = onInputFormatChanged.instructions.withIndex().filter { (_, insn) ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == SV_MEDIA_RENDERER &&
+                it.name == "setVolumeNormalizationFactor" && it.parameterTypes == listOf("F")
+        }
+    }.map { it.index }
+    check(inputFormatFactors.size == 2) { "Expected two Sound Check updates in SVMediaCodecAudioRenderer.onInputFormatChanged" }
+    for (index in inputFormatFactors.sortedDescending()) {
+        onInputFormatChanged.addInstruction(index + 1, "invoke-direct {p0}, $SV_MEDIA_RENDERER->voidhackApplySoundCheckTarget()V")
+    }
+
+    val codecMessage = codecClass.methods.single {
+        it.name == "handleMessage" && it.parameterTypes == listOf("I", "Ljava/lang/Object;") && it.returnType == "V"
+    }
+    val codecMessageFactor = codecMessage.instructions.indexOfFirst { insn ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == SV_MEDIA_RENDERER &&
+                it.name == "setVolumeNormalizationFactor" && it.parameterTypes == listOf("F")
+        }
+    }
+    check(codecMessageFactor >= 0) { "Missing Sound Check factor update in SVMediaCodecAudioRenderer.handleMessage" }
+    codecMessage.addInstruction(codecMessageFactor + 1, "invoke-direct {p0}, $SV_MEDIA_RENDERER->voidhackApplySoundCheckTarget()V")
 }
 
 private fun BytecodePatchContext.requestBinauralStreams() {

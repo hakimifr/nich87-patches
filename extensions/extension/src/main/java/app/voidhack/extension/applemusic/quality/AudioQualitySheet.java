@@ -3,6 +3,7 @@ package app.voidhack.extension.applemusic.quality;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
@@ -134,6 +135,7 @@ final class AudioQualitySheet {
     private RadioGroup playbackModes;
     private RadioButton spatialOption;
     private RadioButton bestOption;
+    private TextView soundCheckTargetValue;
     private boolean dismissing;
     private boolean draggingHwVolume;
     private int currentHwVolMinDb256;
@@ -304,6 +306,7 @@ final class AudioQualitySheet {
         body.addView(trackSubtitle);
 
         if (AudioQualityFeatures.playbackQualitySwitch()) addPlaybackModeSelector(body);
+        if (AudioQualityFeatures.soundCheckTarget()) addSoundCheckTarget(body);
 
         LinearLayout outputSummary = new LinearLayout(activity);
         outputSummary.setOrientation(LinearLayout.VERTICAL);
@@ -794,6 +797,9 @@ final class AudioQualitySheet {
         trackSubtitle.setVisibility(trackLine.isEmpty() ? View.GONE : View.VISIBLE);
         renderCurrentOutput(data);
         if (playbackModes != null) updatePlaybackModes();
+        if (soundCheckTargetValue != null) {
+            soundCheckTargetValue.setText(SoundCheckTarget.targetLabel(SoundCheckTarget.targetLufs()));
+        }
 
         // Stage 1: Source
         sourceNode.setIcon(AudioQualityIcons.Glyph.MUSIC_NOTE);
@@ -1620,6 +1626,67 @@ final class AudioQualitySheet {
         LinearLayout.LayoutParams limitParams = new LinearLayout.LayoutParams(-1, -2);
         limitParams.bottomMargin = dp(10);
         body.addView(limits, limitParams);
+    }
+
+    private void addSoundCheckTarget(LinearLayout body) {
+        String title = AudioQualityStrings.text(activity, "soundcheck_target_title");
+        String description = AudioQualityStrings.text(activity, "soundcheck_target_desc");
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(flatRounded(SURFACE_CARD, STROKE_HAIRLINE, 16));
+        card.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.setFocusable(true);
+        LinearLayout labels = new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.addView(label(title, 14, fontSemibold, TEXT_PRIMARY));
+        TextView subtitle = label(description, 12.5f, fontRegular, TEXT_SECONDARY);
+        subtitle.setLineSpacing(dp(2), 1f);
+        subtitle.setPadding(0, dp(3), 0, 0);
+        labels.addView(subtitle);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        textParams.setMarginEnd(dp(12));
+        row.addView(labels, textParams);
+        soundCheckTargetValue = label(SoundCheckTarget.targetLabel(SoundCheckTarget.targetLufs()),
+                14, fontSemibold, TEXT_PRIMARY);
+        soundCheckTargetValue.setFontFeatureSettings("tnum");
+        row.addView(soundCheckTargetValue);
+        row.setContentDescription(title + ", " + description + ", " + soundCheckTargetValue.getText());
+        row.setOnClickListener(v -> chooseSoundCheckTarget(title));
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(10);
+        body.addView(card, params);
+    }
+
+    private void chooseSoundCheckTarget(String title) {
+        float[] options = SoundCheckTarget.targetOptions();
+        String[] labels = new String[options.length];
+        float current = SoundCheckTarget.targetLufs();
+        int checked = 0;
+        float nearest = Float.MAX_VALUE;
+        for (int i = 0; i < options.length; i++) {
+            labels[i] = SoundCheckTarget.targetLabel(options[i]);
+            float distance = Math.abs(options[i] - current);
+            if (distance < nearest) {
+                nearest = distance;
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    SoundCheckTarget.setTargetLufs(activity, options[which]);
+                    if (soundCheckTargetValue != null) {
+                        soundCheckTargetValue.setText(labels[which]);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void addQualityToggle(LinearLayout card, String key, boolean enabled, Consumer<Boolean> change) {

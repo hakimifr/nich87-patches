@@ -15,6 +15,10 @@ public final class AudioQualityFeatures {
         return false;
     }
 
+    public static boolean soundCheckTarget() {
+        return false;
+    }
+
     public static boolean playbackQualitySwitch() {
         return false;
     }
