@@ -62,6 +62,12 @@ public final class AtmosGaplessPolicy {
         return MIME_E_AC3_JOC.equals(mimeType) || MIME_E_AC3.equals(mimeType);
     }
 
+    public static boolean isEditListAudioMime(String mimeType) {
+        return isDolbyEac3Mime(mimeType)
+                || "audio/mp4a-latm".equals(mimeType)
+                || "audio/alac".equals(mimeType);
+    }
+
     public static boolean canKeepAtmosCodec(
             String mimeType,
             int channelCount,

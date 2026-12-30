@@ -58,6 +58,16 @@ public class AtmosGaplessPolicyTest {
     }
 
     @Test
+    public void propagatesEditListsForStereoAndDolbyAudioTracksOnly() {
+        assertTrue(AtmosGaplessPolicy.isEditListAudioMime("audio/eac3-joc"));
+        assertTrue(AtmosGaplessPolicy.isEditListAudioMime("audio/eac3"));
+        assertTrue(AtmosGaplessPolicy.isEditListAudioMime("audio/mp4a-latm"));
+        assertTrue(AtmosGaplessPolicy.isEditListAudioMime("audio/alac"));
+        assertFalse(AtmosGaplessPolicy.isEditListAudioMime("audio/ac3"));
+        assertFalse(AtmosGaplessPolicy.isEditListAudioMime(null));
+    }
+
+    @Test
     public void extractsEditListPrimingAndPlayableFrames() {
         AtmosGaplessPolicy.EditListGapless single = AtmosGaplessPolicy.extractEditListGapless(
                 new long[]{11_112_000L}, new long[]{256L}, 48_000L, 48_000L, 48_000);

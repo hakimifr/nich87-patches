@@ -39,7 +39,7 @@ public final class AtmosGapless {
 
     /**
      * Hooked from {@code FragmentedMp4Extractor.modifyTrack(Track)}. Extracts {@code elst}
-     * priming for E-AC-3 / E-AC-3 JOC tracks and propagates it into {@code Format.encoderDelay}
+     * priming for audio tracks and propagates it into {@code Format.encoderDelay}
      * so it survives downstream {@code Format} copies.
      */
     public static Object modifyFragmentedTrack(Object track) {
@@ -52,7 +52,7 @@ public final class AtmosGapless {
             FormatAccess fa = getFormatAccess(format);
             if (fa == null) return track;
             String mime = (String) fa.sampleMimeType.get(format);
-            if (!AtmosGaplessPolicy.isDolbyEac3Mime(mime)) return track;
+            if (!AtmosGaplessPolicy.isEditListAudioMime(mime)) return track;
 
             int sampleRate = fa.sampleRate.getInt(format);
             long timescale = ta.timescale.getLong(track);

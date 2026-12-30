@@ -26,7 +26,7 @@ private const val MP4_TRACK = "Lcom/google/android/exoplayer2/extractor/mp4/Trac
 @Suppress("unused")
 val atmosGaplessPatch = bytecodePatch(
     name = "Atmos gapless keep codec",
-    description = "Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks and trims MP4 edit-list priming/padding at track boundaries.",
+    description = "Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks, and propagates MP4 edit-list priming/padding for Atmos, AAC and ALAC.",
     default = false,
 ) {
     compatibleWith(appleMusicCompatibility)
