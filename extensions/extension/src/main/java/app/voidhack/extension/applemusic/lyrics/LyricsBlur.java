@@ -22,7 +22,7 @@ public final class LyricsBlur {
     private static final int NO_ANCHOR = LyricsBlurPolicy.NO_ANCHOR;
     private static final float[] RADII_DP = {2.5f, 4f, 6f};
     private static final int[] SHORT_BOTTOM_FADE = {-16777216, -16777216, -16777216, 0};
-    private static final float[] SHORT_BOTTOM_FADE_POSITIONS = {0.0f, 0.9f, 0.98f, 1.0f};
+    private static final float[] SHORT_BOTTOM_FADE_POSITIONS = {0.0f, 0.9f, 0.96f, 1.0f};
 
     private static Boolean maskEnabled;
     private static final Map<Adapter, WeakReference<BlurSession>> sessions = new WeakHashMap<>();
@@ -60,7 +60,7 @@ public final class LyricsBlur {
         float[] shortPositions = new float[count];
         for (int i = 0; i < count; i++) {
             if (i == count - 1) shortPositions[i] = 1.0f;
-            else if (i == count - 2) shortPositions[i] = 0.98f;
+            else if (i == count - 2) shortPositions[i] = 0.96f;
             else shortPositions[i] = 0.9f * i / Math.max(1, count - 1);
         }
         return shortPositions;
