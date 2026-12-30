@@ -257,6 +257,30 @@ private fun BytecodePatchContext.hookLongWordLift() {
     val addListenerMethod = insns.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
         .single { it.name == "addListener" }
     val animatorType = "Landroid/animation/Animator;"
+    val currentStartInsns = onStart.instructions.toList()
+    val c0CallIndex = currentStartInsns.indexOfFirst { insn ->
+        (insn as? ReferenceInstruction)?.reference.let {
+            it is MethodReference && it.definingClass == c0Method.definingClass &&
+                it.name == c0Method.name && it.parameterTypes == c0Method.parameterTypes
+        }
+    }
+    check(c0CallIndex >= 1 && c0CallIndex + 1 < currentStartInsns.size) {
+        "Could not locate c0 spring call in ${listenerClass.type}.onAnimationStart"
+    }
+    val c0Result = currentStartInsns[c0CallIndex + 1]
+    check(c0Result.opcode == Opcode.MOVE_RESULT_OBJECT) {
+        "Expected c0 result in ${listenerClass.type}.onAnimationStart"
+    }
+    val springReg = (c0Result as OneRegisterInstruction).registerA
+    check(springReg == viewReg && onStart.implementation?.registerCount == 6) {
+        "Unexpected register layout in ${listenerClass.type}.onAnimationStart"
+    }
+    val scratchReg = 3
+    onStart.addInstruction(
+        c0CallIndex + 2,
+        "invoke-static {v$scratchReg, v$springReg}, $KARAOKE_EFFECTS->registerLiftSpring(Landroid/view/View;Landroid/animation/Animator;)V",
+    )
+    onStart.addInstruction(c0CallIndex, "move-object v$scratchReg, v$viewReg")
 
     listenerClass.addQualityHelperMethod(
         "onAnimationCancel",
@@ -291,6 +315,7 @@ private fun BytecodePatchContext.hookLongWordLift() {
             iget v3, v1, $stockLiftField
             cmpl-float v4, v2, v3
             if-gez v4, :done
+            invoke-static {v0}, $KARAOKE_EFFECTS->cancelLiftSpring(Landroid/view/View;)V
             const/4 v4, 1
             new-array v4, v4, [Landroid/view/View;
             const/4 v5, 0
@@ -298,6 +323,7 @@ private fun BytecodePatchContext.hookLongWordLift() {
             invoke-static {v2, v3, v4}, $c0Method
             move-result-object v4
             if-eqz v4, :done
+            invoke-static {v0, v4}, $KARAOKE_EFFECTS->registerLiftSpring(Landroid/view/View;Landroid/animation/Animator;)V
             iget-object v5, p0, $eVarField
             if-eqz v5, :done
             new-instance v6, ${cancelListenerCtor.definingClass}
@@ -346,13 +372,16 @@ private fun BytecodePatchContext.hookLongWordLift() {
             move-result v2
             cmpl-float v3, v1, v2
             if-gez v3, :done
+            invoke-static {v0}, $KARAOKE_EFFECTS->cancelLiftSpring(Landroid/view/View;)V
             const/4 v3, 1
             new-array v3, v3, [Landroid/view/View;
             const/4 v4, 0
             aput-object v0, v3, v4
+            move-object v4, v0
             invoke-static {v1, v2, v3}, $c0Method
             move-result-object v0
             if-eqz v0, :done
+            invoke-static {v4, v0}, $KARAOKE_EFFECTS->registerLiftSpring(Landroid/view/View;Landroid/animation/Animator;)V
             invoke-virtual {v0}, Landroid/animation/Animator;->start()V
             :done
             return-void

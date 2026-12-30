@@ -1,5 +1,6 @@
 package app.voidhack.extension.applemusic.lyrics;
 
+import android.animation.Animator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -44,6 +45,8 @@ public final class LyricsKaraokeEffects {
     private static final Map<View, Float> LIFT_BASE_BY_VIEW =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Object, Boolean> CANCELLED_EMPHASIS =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<View, Animator> ACTIVE_LIFT_SPRINGS =
             Collections.synchronizedMap(new WeakHashMap<>());
 
     public interface LineHost {
@@ -283,6 +286,28 @@ public final class LyricsKaraokeEffects {
 
     public static boolean consumeLongWordCancelled(Object listener) {
         return listener != null && Boolean.TRUE.equals(CANCELLED_EMPHASIS.remove(listener));
+    }
+
+    public static void cancelLiftSpring(View view) {
+        if (view == null) return;
+        Animator active = ACTIVE_LIFT_SPRINGS.remove(view);
+        if (active != null) {
+            try {
+                active.cancel();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    public static void registerLiftSpring(View view, Animator animator) {
+        if (view == null || animator == null) return;
+        Animator previous = ACTIVE_LIFT_SPRINGS.put(view, animator);
+        if (previous != null && previous != animator) {
+            try {
+                previous.cancel();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     public static int bgLitColor(int argb) {
