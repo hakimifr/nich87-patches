@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.15.0-dev.23",
+  "version": "1.15.0-dev.24",
   "patches": [
     {
       "name": "Add a song to multiple playlists",
@@ -464,7 +464,7 @@
     },
     {
       "name": "Atmos gapless keep codec",
-      "description": "Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks and trims MP4 edit-list priming/padding at track boundaries.",
+      "description": "Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks, and propagates MP4 edit-list priming/padding for Atmos, AAC and ALAC.",
       "default": false,
       "category": null,
       "compatiblePackages": [

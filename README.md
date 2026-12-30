@@ -48,7 +48,7 @@ https://github.com/user-attachments/assets/85db8424-fd96-4523-a3c8-d5f4a4a7e504
 ## Patches
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/releases/tag/v1.15.0-dev.23)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;51 patches total
+> **[v1.15.0-dev.24](https://github.com/hakimifr/nich87-patches/releases/tag/v1.15.0-dev.24)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;51 patches total
 <details open>
 <summary>📦 Apple Music&nbsp;&nbsp;•&nbsp;&nbsp;49 patches</summary>
 <br>
@@ -67,7 +67,7 @@ https://github.com/user-attachments/assets/85db8424-fd96-4523-a3c8-d5f4a4a7e504
 | [Android Auto full library lists](#android-auto-full-library-lists) | Adds Songs to the Android Auto library and shows complete song, album, artist, and playlist lists. |  |
 | [Android Auto full playback queue](#android-auto-full-playback-queue) | Show all upcoming tracks in a single scrollable Android Auto playback queue. |  |
 | [Apple Music clone support](#apple-music-clone-support) | Use with Morphe's Clone app to install a separately signed copy alongside Apple Music. |  |
-| [Atmos gapless keep codec](#atmos-gapless-keep-codec) | Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks and trims MP4 edit-list priming/padding at track boundaries. |  |
+| [Atmos gapless keep codec](#atmos-gapless-keep-codec) | Keeps the Dolby Atmos (E-AC-3 JOC) decoder and AudioTrack continuous across matching consecutive tracks, and propagates MP4 edit-list priming/padding for Atmos, AAC and ALAC. |  |
 | [Audio quality signal path](#audio-quality-signal-path) | Shows the live audio signal path (current output, source format, resampling, playback device, connected hardware, and Bluetooth codec) when you tap a Now Playing quality badge. |  |
 | [Binaural playback](#binaural-playback) | Adds the Now Playing quality switch and automatic binaural streaming for headphones and optional speakers on Android 13 or later. |  |
 | [Blur unfocused lyrics](#blur-unfocused-lyrics) | Blurs unfocused synced lyrics during playback. Can be turned off in Lyrics settings. Requires Android 12 or later. |  |

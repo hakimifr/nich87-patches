@@ -1,3 +1,20 @@
+## [1.15.0-dev.24](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.23...v1.15.0-dev.24) (2026-12-30)
+
+### ✨ New Features
+
+* add configurable Sound Check target ([0560910](https://github.com/hakimifr/nich87-patches/commit/056091004a8df46c2a45430d7dc1a916cc4dd8de))
+
+### 🐛 Bug Fixes
+
+* cancel previous lyric lift spring on settle ([924d7f0](https://github.com/hakimifr/nich87-patches/commit/924d7f0fbc75151190fc5fdada31618734104fda))
+* feather hidden-controls lyric edge ([6c0cb5a](https://github.com/hakimifr/nich87-patches/commit/6c0cb5a7805043d7d533f2c04d98338951b3411a))
+* keep binaural badge across track changes ([6d86028](https://github.com/hakimifr/nich87-patches/commit/6d860289422639358b0142d81c6e3160bc0677d8))
+* preserve lead lyric lift hold ([e64483d](https://github.com/hakimifr/nich87-patches/commit/e64483de90a8cec0168dde0633a43ec8b6f1695e))
+* propagate AAC and ALAC edit lists ([b85d38f](https://github.com/hakimifr/nich87-patches/commit/b85d38f0e3fc0cb1fb1774d6459afd8db88fe08d))
+* repair cloned app lyric sharing ([712dfc7](https://github.com/hakimifr/nich87-patches/commit/712dfc7cac83fab1c12785cdd98b4c0ef50714b1))
+* settle long-held lyric glow and lift ([71a9510](https://github.com/hakimifr/nich87-patches/commit/71a9510bb19147ff9d9b68945ad943b23d0d6e91))
+* widen hidden-controls lyric feather ([6b3810f](https://github.com/hakimifr/nich87-patches/commit/6b3810f671a2336cff0821ad17d8a76c260b8f4b))
+
 ## [1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.22...v1.15.0-dev.23) (2026-12-28)
 
 ### 🚀 Updated App Support

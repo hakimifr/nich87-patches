@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-28T16:06:55",
-  "description": "## [1.15.0-dev.23](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.22...v1.15.0-dev.23) (2026-12-28)\n\n### 🚀 Updated App Support\n\n* refresh Apple Music patch bundle ([c05500b](https://github.com/hakimifr/nich87-patches/commit/c05500b336b0f7fd2ea63d5f77641114d0a2ba38))",
-  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.23/patches-1.15.0-dev.23.mpp",
+  "created_at": "2026-12-30T23:27:26",
+  "description": "## [1.15.0-dev.24](https://github.com/hakimifr/nich87-patches/compare/v1.15.0-dev.23...v1.15.0-dev.24) (2026-12-30)\n\n### ✨ New Features\n\n* add configurable Sound Check target ([0560910](https://github.com/hakimifr/nich87-patches/commit/056091004a8df46c2a45430d7dc1a916cc4dd8de))\n\n### 🐛 Bug Fixes\n\n* cancel previous lyric lift spring on settle ([924d7f0](https://github.com/hakimifr/nich87-patches/commit/924d7f0fbc75151190fc5fdada31618734104fda))\n* feather hidden-controls lyric edge ([6c0cb5a](https://github.com/hakimifr/nich87-patches/commit/6c0cb5a7805043d7d533f2c04d98338951b3411a))\n* keep binaural badge across track changes ([6d86028](https://github.com/hakimifr/nich87-patches/commit/6d860289422639358b0142d81c6e3160bc0677d8))\n* preserve lead lyric lift hold ([e64483d](https://github.com/hakimifr/nich87-patches/commit/e64483de90a8cec0168dde0633a43ec8b6f1695e))\n* propagate AAC and ALAC edit lists ([b85d38f](https://github.com/hakimifr/nich87-patches/commit/b85d38f0e3fc0cb1fb1774d6459afd8db88fe08d))\n* repair cloned app lyric sharing ([712dfc7](https://github.com/hakimifr/nich87-patches/commit/712dfc7cac83fab1c12785cdd98b4c0ef50714b1))\n* settle long-held lyric glow and lift ([71a9510](https://github.com/hakimifr/nich87-patches/commit/71a9510bb19147ff9d9b68945ad943b23d0d6e91))\n* widen hidden-controls lyric feather ([6b3810f](https://github.com/hakimifr/nich87-patches/commit/6b3810f671a2336cff0821ad17d8a76c260b8f4b))",
+  "download_url": "https://github.com/hakimifr/nich87-patches/releases/download/v1.15.0-dev.24/patches-1.15.0-dev.24.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.23"
+  "version": "1.15.0-dev.24"
 }
